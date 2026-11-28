@@ -25,7 +25,8 @@ export class HospitalController {
   static async getHospital(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
-      const hospital = await HospitalService.getHospitalByIdOrSlug(id);
+      const allDepartments = req.query.allDepartments === 'true';
+      const hospital = await HospitalService.getHospitalByIdOrSlug(id, allDepartments);
 
       if (!hospital) {
         return errorResponse(res, 'Hospital not found', 404);
@@ -57,7 +58,8 @@ export class HospitalController {
 
   static async listDepartments(req: Request, res: Response) {
     try {
-      const departments = await HospitalService.getPopularDepartments();
+      const { hospitalId } = req.query;
+      const departments = await HospitalService.getPopularDepartments(hospitalId as string | undefined);
       return successResponse(res, departments, 'Departments fetched successfully');
     } catch (error: any) {
       return errorResponse(res, error.message || 'Failed to fetch departments', 500);

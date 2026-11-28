@@ -31,7 +31,10 @@ router.delete('/doctors/:doctorId/leaves/:leaveId', AdminController.deleteDoctor
 
 // Department Management
 router.get('/departments', AdminController.getDepartments);
+router.get('/departments/master', AdminController.getMasterDepartments);
 router.post('/departments', AdminController.addDepartment);
+router.patch('/departments/:departmentId', AdminController.updateDepartment);
+router.delete('/departments/:departmentId', AdminController.deleteDepartment);
 
 // Hospital Profile Management
 router.get('/profile', AdminController.getHospitalProfile);

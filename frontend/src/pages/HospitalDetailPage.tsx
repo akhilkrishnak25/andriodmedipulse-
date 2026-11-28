@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   MapPin,
@@ -15,6 +15,7 @@ import {
   ArrowRight,
   Stethoscope,
   Calendar,
+  X,
 } from 'lucide-react';
 import { hospitalsApi } from '../api/hospitals.api';
 import { advertisementApi } from '../api/advertisement.api';
@@ -27,10 +28,30 @@ import { AdvertisementCarousel } from '../components/common/AdvertisementCarouse
 
 export const HospitalDetailPage: React.FC = () => {
   const { hospitalId } = useParams<{ hospitalId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [selectedDept, setSelectedDept] = useState<string>('');
+  const [selectedDept, setSelectedDept] = useState<string>(searchParams.get('department') || '');
   const [specializationSearch, setSpecializationSearch] = useState<string>('');
   const [maxFee, setMaxFee] = useState<number | ''>('');
+
+  useEffect(() => {
+    const deptParam = searchParams.get('department') || '';
+    if (deptParam !== selectedDept) {
+      setSelectedDept(deptParam);
+    }
+  }, [searchParams]);
+
+  const handleSelectDept = (slug: string) => {
+    const nextSlug = selectedDept.toLowerCase() === slug.toLowerCase() ? '' : slug;
+    setSelectedDept(nextSlug);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextSlug) {
+      nextParams.set('department', nextSlug);
+    } else {
+      nextParams.delete('department');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const { data: hospital, isLoading: hospitalLoading } = useQuery({
     queryKey: ['hospital', hospitalId],
@@ -49,7 +70,7 @@ export const HospitalDetailPage: React.FC = () => {
     queryFn: () =>
       hospitalsApi.getDoctors(hospital!.id, {
         department: selectedDept || undefined,
-        specialization: specializationSearch || undefined,
+        search: specializationSearch || undefined,
         maxFee: maxFee ? Number(maxFee) : undefined,
       }),
     enabled: !!hospital?.id,
@@ -199,52 +220,54 @@ export const HospitalDetailPage: React.FC = () => {
         </section>
 
         {/* CLINICAL DEPARTMENTS AT THIS HOSPITAL */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                Speciality Departments
-              </h2>
-              <p className="text-xs text-slate-500">
-                Click a department to filter doctors available for consultation
-              </p>
+        {hospital.departments && hospital.departments.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Speciality Departments
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Click a department to filter doctors available for consultation
+                </p>
+              </div>
+              {selectedDept && (
+                <button
+                  onClick={() => handleSelectDept('')}
+                  className="text-xs text-[#FF1D6B] font-bold hover:underline"
+                >
+                  Show All Departments
+                </button>
+              )}
             </div>
-            {selectedDept && (
-              <button
-                onClick={() => setSelectedDept('')}
-                className="text-xs text-[#FF1D6B] font-bold hover:underline"
-              >
-                Show All Departments
-              </button>
-            )}
-          </div>
 
-          <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-none">
-            <button
-              onClick={() => setSelectedDept('')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                !selectedDept
-                  ? 'bg-royal-600 text-white shadow-sm'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              All Departments ({hospital.departments?.length || 0})
-            </button>
-            {(hospital.departments || []).map((dept) => (
+            <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-none">
               <button
-                key={dept.id}
-                onClick={() => setSelectedDept(dept.slug === selectedDept ? '' : dept.slug)}
+                onClick={() => handleSelectDept('')}
                 className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                  selectedDept === dept.slug
+                  !selectedDept
                     ? 'bg-royal-600 text-white shadow-sm'
                     : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                {dept.name}
+                All Departments ({hospital.departments?.length || 0})
               </button>
-            ))}
-          </div>
-        </section>
+              {(hospital.departments || []).map((dept) => (
+                <button
+                  key={dept.id}
+                  onClick={() => handleSelectDept(dept.slug)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                    selectedDept.toLowerCase() === dept.slug.toLowerCase()
+                      ? 'bg-royal-600 text-white shadow-sm'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {dept.name}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* DOCTORS AT THIS HOSPITAL */}
         <section id="doctors" className="space-y-6">
@@ -263,15 +286,25 @@ export const HospitalDetailPage: React.FC = () => {
 
             {/* Doctor filters */}
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5">
-                <Search className="w-3.5 h-3.5 text-royal-600" />
+              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5 relative">
+                <Search className="w-3.5 h-3.5 text-royal-600 shrink-0" />
                 <input
                   type="text"
                   value={specializationSearch}
                   onChange={(e) => setSpecializationSearch(e.target.value)}
-                  placeholder="Filter by specialization..."
-                  className="w-36 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none font-medium"
+                  placeholder="Search doctor or specialty..."
+                  className="w-44 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none font-medium pr-5"
                 />
+                {specializationSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSpecializationSearch('')}
+                    className="absolute right-2 text-slate-400 hover:text-slate-600 p-0.5"
+                    title="Clear filter"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-1.5">

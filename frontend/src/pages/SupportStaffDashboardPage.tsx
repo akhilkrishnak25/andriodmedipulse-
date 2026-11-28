@@ -14,6 +14,7 @@ import {
   AlertCircle,
   LogOut,
   Users,
+  X,
 } from 'lucide-react';
 import { supportStaffApi } from '../api/supportStaff.api';
 import { useAuth } from '../context/AuthContext';
@@ -192,8 +193,17 @@ export const SupportStaffDashboardPage: React.FC = () => {
                 placeholder="Search patient, MRN, mobile, token..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <Button
               variant="outline"

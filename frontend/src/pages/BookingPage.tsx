@@ -139,7 +139,7 @@ export const BookingPage: React.FC = () => {
       const bookingPayload: CreateAppointmentDTO = {
         hospitalId: doctor.hospitalId,
         doctorId: doctor.id,
-        departmentId: doctor.departmentId,
+        departmentId: doctor.departmentId || undefined,
         appointmentDate: selectedDate,
         timeSlot: 'OPD Consultation',
         patient: {

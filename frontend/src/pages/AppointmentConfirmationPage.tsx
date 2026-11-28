@@ -274,7 +274,7 @@ export const AppointmentConfirmationPage: React.FC = () => {
               </div>
               <div className="flex justify-between py-1 border-b border-slate-200/60">
                 <span className="text-slate-500">Department:</span>
-                <span className="font-medium text-slate-900">{appointment.department.name}</span>
+                <span className="font-medium text-slate-900">{appointment.department?.name || appointment.departmentName || 'General OPD'}</span>
               </div>
               <div className="flex justify-between py-1">
                 <span className="text-slate-500">Room / OPD:</span>

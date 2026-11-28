@@ -46,20 +46,29 @@ export class HospitalService {
 
     if (search) {
       whereClause.OR = [
-        { name: { contains: search } },
-        { city: { contains: search } },
-        { address: { contains: search } },
+        { name: { contains: search, mode: 'insensitive' } },
+        { city: { contains: search, mode: 'insensitive' } },
+        { address: { contains: search, mode: 'insensitive' } },
+        { code: { contains: search, mode: 'insensitive' } },
         {
           departments: {
             some: {
-              name: { contains: search },
+              OR: [
+                { name: { contains: search, mode: 'insensitive' } },
+                { slug: { contains: search, mode: 'insensitive' } },
+                { code: { contains: search, mode: 'insensitive' } },
+              ],
             },
           },
         },
         {
           doctors: {
             some: {
-              name: { contains: search },
+              OR: [
+                { name: { contains: search, mode: 'insensitive' } },
+                { specialization: { contains: search, mode: 'insensitive' } },
+                { qualification: { contains: search, mode: 'insensitive' } },
+              ],
               status: 'ACTIVE',
               isActive: true,
             },
@@ -69,7 +78,7 @@ export class HospitalService {
     }
 
     if (city) {
-      whereClause.city = { contains: city };
+      whereClause.city = { contains: city, mode: 'insensitive' };
     }
 
     if (isEmergencyAvailable !== undefined) {
@@ -83,20 +92,32 @@ export class HospitalService {
     if (department) {
       whereClause.departments = {
         some: {
-          slug: department,
+          OR: [
+            { slug: { equals: department, mode: 'insensitive' } },
+            { name: { contains: department, mode: 'insensitive' } },
+          ],
         },
       };
     }
 
-    let orderBy: any = { rating: 'desc' };
-    if (sortBy === 'name_asc') orderBy = { name: 'asc' };
-    if (sortBy === 'rating_desc') orderBy = { rating: 'desc' };
+    let orderBy: any = [{ priority: 'asc' }, { rating: 'desc' }, { name: 'asc' }];
+    if (sortBy === 'name_asc') orderBy = [{ priority: 'asc' }, { name: 'asc' }];
+    if (sortBy === 'rating_desc') orderBy = [{ priority: 'asc' }, { rating: 'desc' }, { name: 'asc' }];
 
     const hospitals = await prisma.hospital.findMany({
       where: whereClause,
       include: {
         departments: {
-          select: { id: true, name: true, slug: true, icon: true },
+          where: {
+            doctors: {
+              some: {
+                isActive: true,
+                status: 'ACTIVE',
+              },
+            },
+          },
+          select: { id: true, name: true, slug: true, icon: true, priority: true },
+          orderBy: [{ priority: 'asc' }, { name: 'asc' }],
         },
         doctors: {
           where: { isActive: true, status: 'ACTIVE' },
@@ -152,7 +173,7 @@ export class HospitalService {
     });
   }
 
-  static async getHospitalByIdOrSlug(idOrSlug: string) {
+  static async getHospitalByIdOrSlug(idOrSlug: string, allDepartments: boolean = false) {
     const hospital = await prisma.hospital.findFirst({
       where: {
         status: 'ACTIVE',
@@ -160,7 +181,18 @@ export class HospitalService {
       },
       include: {
         departments: {
-          select: { id: true, name: true, slug: true, code: true, description: true, icon: true },
+          where: allDepartments
+            ? undefined
+            : {
+                doctors: {
+                  some: {
+                    isActive: true,
+                    status: 'ACTIVE',
+                  },
+                },
+              },
+          select: { id: true, name: true, slug: true, code: true, description: true, icon: true, priority: true },
+          orderBy: [{ priority: 'asc' }, { name: 'asc' }],
         },
         doctors: {
           where: { isActive: true, status: 'ACTIVE' },
@@ -235,12 +267,16 @@ export class HospitalService {
 
     if (department) {
       whereClause.department = {
-        OR: [{ id: department }, { slug: department }],
+        OR: [
+          { id: department },
+          { slug: { equals: department, mode: 'insensitive' } },
+          { name: { contains: department, mode: 'insensitive' } },
+        ],
       };
     }
 
     if (specialization) {
-      whereClause.specialization = { contains: specialization };
+      whereClause.specialization = { contains: specialization, mode: 'insensitive' };
     }
 
     if (maxFee) {
@@ -249,9 +285,11 @@ export class HospitalService {
 
     if (search) {
       whereClause.OR = [
-        { name: { contains: search } },
-        { specialization: { contains: search } },
-        { qualification: { contains: search } },
+        { name: { contains: search, mode: 'insensitive' } },
+        { specialization: { contains: search, mode: 'insensitive' } },
+        { qualification: { contains: search, mode: 'insensitive' } },
+        { department: { name: { contains: search, mode: 'insensitive' } } },
+        { department: { slug: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -275,8 +313,27 @@ export class HospitalService {
     }));
   }
 
-  static async getPopularDepartments() {
+  static async getPopularDepartments(hospitalId?: string) {
+    // Only return clinical departments that have at least one active doctor assigned
+    const where: any = {
+      hospital: {
+        status: 'ACTIVE',
+      },
+      doctors: {
+        some: {
+          isActive: true,
+          status: 'ACTIVE',
+          ...(hospitalId ? { hospitalId } : {}),
+        },
+      },
+    };
+
+    if (hospitalId) {
+      where.hospitalId = hospitalId;
+    }
+
     const departments = await prisma.department.findMany({
+      where,
       distinct: ['slug'],
       select: {
         id: true,
@@ -286,15 +343,39 @@ export class HospitalService {
         description: true,
         icon: true,
         imageUrl: true,
+        priority: true,
       },
-      orderBy: {
-        slug: 'asc',
-      },
-      take: 16,
+      orderBy: [
+        { priority: 'asc' },
+        { name: 'asc' },
+      ],
     });
 
+    // Attach active doctor count and filter out any with 0 active doctors
+    const deptsWithCounts = await Promise.all(
+      departments.map(async (d) => {
+        const count = await prisma.doctor.count({
+          where: {
+            department: { slug: d.slug },
+            isActive: true,
+            status: 'ACTIVE',
+            hospital: {
+              status: 'ACTIVE',
+              ...(hospitalId ? { id: hospitalId } : {}),
+            },
+          },
+        });
+        return {
+          ...d,
+          doctorCount: count,
+        };
+      })
+    );
+
+    const activeDepartments = deptsWithCounts.filter((d) => d.doctorCount > 0);
+
     // If any department record has an image in another hospital row with the same slug, use that imageUrl
-    const missingSlugs = departments.filter((d) => !d.imageUrl).map((d) => d.slug);
+    const missingSlugs = activeDepartments.filter((d) => !d.imageUrl).map((d) => d.slug);
     if (missingSlugs.length > 0) {
       const recordsWithImages = await prisma.department.findMany({
         where: {
@@ -310,13 +391,13 @@ export class HospitalService {
       for (const rec of recordsWithImages) {
         if (rec.imageUrl) imgMap.set(rec.slug, rec.imageUrl);
       }
-      for (const dept of departments) {
+      for (const dept of activeDepartments) {
         if (!dept.imageUrl && imgMap.has(dept.slug)) {
           dept.imageUrl = imgMap.get(dept.slug) || null;
         }
       }
     }
 
-    return departments;
+    return activeDepartments;
   }
 }

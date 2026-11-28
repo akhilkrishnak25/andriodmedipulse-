@@ -67,8 +67,12 @@ export const Navbar: React.FC = () => {
               Lab Tests
             </Link>
             <Link
-              to="/#departments"
-              className="text-sm font-semibold text-slate-600 hover:text-royal-600 transition-colors"
+              to="/departments"
+              className={`text-sm font-semibold transition-colors ${
+                isActive('/departments')
+                  ? 'text-royal-600 font-bold'
+                  : 'text-slate-600 hover:text-royal-600'
+              }`}
             >
               Specialities
             </Link>
@@ -132,6 +136,13 @@ export const Navbar: React.FC = () => {
             className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-royal-50 hover:text-royal-600"
           >
             Hospitals Directory
+          </Link>
+          <Link
+            to="/departments"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block px-3 py-2 rounded-lg text-base font-semibold text-slate-700 hover:bg-royal-50 hover:text-royal-600"
+          >
+            Clinical Specialities
           </Link>
           <Link
             to="/lab-tests"

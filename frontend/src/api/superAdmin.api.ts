@@ -8,7 +8,12 @@ import {
 
 export const superAdminApi = {
   getMetrics: () => api.get<any>('/super-admin/metrics'),
-  getHospitals: () => api.get<any[]>('/super-admin/hospitals'),
+  getHospitals: (params?: { search?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.search) query.append('search', params.search);
+    const qs = query.toString();
+    return api.get<any[]>(`/super-admin/hospitals${qs ? `?${qs}` : ''}`);
+  },
   getPendingHospitals: () => api.get<any[]>('/super-admin/pending-hospitals'),
   getHospitalById: (id: string) => api.get<any>(`/super-admin/hospitals/${id}`),
   createHospital: (data: any) => api.post<any>('/super-admin/hospitals', data),
@@ -192,4 +197,15 @@ export const superAdminApi = {
       applyToAllMatching,
     });
   },
+
+  // Priority Management (Departments, Hospitals, Labs)
+  getPriorities: (category: 'departments' | 'hospitals' | 'labs', search?: string) => {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    return api.get<any[]>(`/super-admin/priorities/${category}${qs}`);
+  },
+
+  updatePriorities: (
+    category: 'departments' | 'hospitals' | 'labs',
+    items: Array<{ id?: string; slug?: string; priority: number }>
+  ) => api.put<{ updatedCount: number; message: string }>(`/super-admin/priorities/${category}`, { items }),
 };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -10,6 +10,7 @@ import {
   Clock,
   ArrowRight,
   RotateCcw,
+  X,
 } from 'lucide-react';
 import { hospitalsApi } from '../api/hospitals.api';
 import { getMediaUrl } from '../api/client';
@@ -27,6 +28,10 @@ export const HospitalsPage: React.FC = () => {
   const sortBy = searchParams.get('sortBy') || 'rating_desc';
 
   const [localSearch, setLocalSearch] = useState(search);
+
+  useEffect(() => {
+    setLocalSearch(search);
+  }, [search]);
 
   const { data: hospitals, isLoading } = useQuery({
     queryKey: ['hospitals', { search, city, department, isEmergency, sortBy }],
@@ -90,15 +95,28 @@ export const HospitalsPage: React.FC = () => {
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         {/* Search row */}
         <form onSubmit={handleSearchSubmit} className="flex gap-3">
-          <div className="flex-1 flex items-center gap-2.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl">
+          <div className="flex-1 flex items-center gap-2.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl relative">
             <Search className="w-4 h-4 text-royal-600 shrink-0" />
             <input
               type="text"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               placeholder="Search by hospital name, area, or clinical service..."
-              className="w-full text-sm bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none font-medium"
+              className="w-full text-sm bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none font-medium pr-6"
             />
+            {localSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalSearch('');
+                  updateParam('search', null);
+                }}
+                className="absolute right-3 text-slate-400 hover:text-slate-600 p-0.5"
+                title="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
           <Button type="submit" size="md" className="bg-royal-600 hover:bg-royal-700 font-bold">
             Search
@@ -276,7 +294,9 @@ export const HospitalsPage: React.FC = () => {
                       )}
                       <div>
                         <h3 className="font-bold text-slate-900 text-base leading-snug hover:text-royal-600 transition-colors">
-                          <Link to={`/hospitals/${hospital.slug}`}>{hospital.name}</Link>
+                          <Link to={department ? `/hospitals/${hospital.slug}?department=${encodeURIComponent(department)}` : `/hospitals/${hospital.slug}`}>
+                            {hospital.name}
+                          </Link>
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -321,7 +341,7 @@ export const HospitalsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <Link to={`/hospitals/${hospital.slug}`} className="inline-block text-white">
+                    <Link to={department ? `/hospitals/${hospital.slug}?department=${encodeURIComponent(department)}` : `/hospitals/${hospital.slug}`} className="inline-block text-white">
                       <Button variant="primary" size="sm" className="bg-royal-600 hover:bg-royal-700 font-bold !text-white text-white shadow-md">
                         <span className="text-white font-bold">Book Appointment</span> <ArrowRight className="w-3.5 h-3.5 ml-1 text-white" />
                       </Button>

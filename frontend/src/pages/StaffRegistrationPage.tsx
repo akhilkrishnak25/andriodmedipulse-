@@ -58,7 +58,7 @@ export const StaffRegistrationPage: React.FC = () => {
   // Fetch departments for selected doctor hospital
   const { data: hospitalDetails } = useQuery({
     queryKey: ['hospital-details-for-doc', docHospitalId],
-    queryFn: () => hospitalsApi.getById(docHospitalId),
+    queryFn: () => hospitalsApi.getById(docHospitalId, { allDepartments: true }),
     enabled: !!docHospitalId,
   });
 

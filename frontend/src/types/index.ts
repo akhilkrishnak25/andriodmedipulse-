@@ -122,9 +122,9 @@ export interface Doctor {
   breakStart?: string;
   breakEnd?: string;
   hospitalId: string;
-  departmentId: string;
+  departmentId?: string | null;
   hospital?: Partial<Hospital>;
-  department?: Department;
+  department?: Department | null;
   assignedStaffId?: string | null;
   assignedStaff?: SupportStaff;
   reviews?: Review[];
@@ -416,7 +416,7 @@ export interface Appointment {
   hospitalId: string;
   doctorId: string;
   patientId: string;
-  departmentId: string;
+  departmentId?: string | null;
   appointmentDate: string;
   timeSlot: string;
   tokenNumber: number;
@@ -431,7 +431,8 @@ export interface Appointment {
   hospital: Hospital;
   doctor: Doctor;
   patient: Patient;
-  department: Department;
+  department?: Department | null;
+  departmentName?: string | null;
   payment?: Payment;
   digitalOp?: DigitalOP;
   prescription?: Prescription;

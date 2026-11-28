@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import prisma from '../config/prisma';
 import { AuditService } from '../utils/audit';
 import { uploadToStorage } from '../utils/storage';
+import { ALL_HOSPITAL_DEPARTMENTS } from '../constants/departments';
 
 const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
 const DEPARTMENTS_DIR = path.join(UPLOAD_ROOT, 'departments');
@@ -61,8 +62,19 @@ export class SuperAdminService {
     };
   }
 
-  static async getAllHospitals() {
+  static async getAllHospitals(search?: string) {
+    const where: any = {};
+    if (search && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
+        { code: { contains: q, mode: 'insensitive' } },
+        { address: { contains: q, mode: 'insensitive' } },
+      ];
+    }
     return prisma.hospital.findMany({
+      where,
       include: {
         _count: {
           select: {
@@ -178,26 +190,7 @@ export class SuperAdminService {
         adminAccount = { id: user.id, email: user.email, name: user.name };
       }
 
-      // 3. Create default primary departments
-      const defaultDepartments = [
-        { name: 'General Medicine', code: 'GENMED', slug: 'general-medicine', icon: 'Stethoscope' },
-        { name: 'Cardiology', code: 'CARD', slug: 'cardiology', icon: 'HeartPulse' },
-        { name: 'Orthopedics', code: 'ORTHO', slug: 'orthopedics', icon: 'Bone' },
-        { name: 'Pediatrics', code: 'PED', slug: 'pediatrics', icon: 'Baby' },
-      ];
-
-      for (const dept of defaultDepartments) {
-        await tx.department.create({
-          data: {
-            hospitalId: hospital.id,
-            name: dept.name,
-            code: dept.code,
-            slug: dept.slug,
-            icon: dept.icon,
-            description: `Department of ${dept.name} at ${hospital.name}`,
-          },
-        });
-      }
+      // 3. Hospital starts with 0 assigned departments (Hospital Admin manages departments)
 
       await AuditService.log({
         userId: requestingUserId,
@@ -448,9 +441,13 @@ export class SuperAdminService {
     if (filters.departmentId) where.departmentId = filters.departmentId;
     if (filters.search) {
       where.OR = [
-        { name: { contains: filters.search } },
-        { specialization: { contains: filters.search } },
-        { qualification: { contains: filters.search } },
+        { name: { contains: filters.search, mode: 'insensitive' } },
+        { specialization: { contains: filters.search, mode: 'insensitive' } },
+        { qualification: { contains: filters.search, mode: 'insensitive' } },
+        { department: { name: { contains: filters.search, mode: 'insensitive' } } },
+        { department: { slug: { contains: filters.search, mode: 'insensitive' } } },
+        { hospital: { name: { contains: filters.search, mode: 'insensitive' } } },
+        { hospital: { city: { contains: filters.search, mode: 'insensitive' } } },
       ];
     }
 
@@ -981,6 +978,54 @@ export class SuperAdminService {
       ];
     }
 
+    if (distinct && !hospitalId) {
+      const masterWhere: any = {};
+      if (search && search.trim()) {
+        const q = search.trim();
+        masterWhere.OR = [
+          { name: { contains: q, mode: 'insensitive' } },
+          { code: { contains: q, mode: 'insensitive' } },
+          { slug: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+
+      const masterList = await prisma.departmentMaster.findMany({
+        where: masterWhere,
+        orderBy: [{ priority: 'asc' }, { name: 'asc' }],
+      });
+
+      return Promise.all(
+        masterList.map(async (m) => {
+          const docCount = await prisma.doctor.count({
+            where: { department: { slug: m.slug }, isActive: true, status: 'ACTIVE' },
+          });
+          const hospCount = await prisma.department.count({
+            where: { slug: m.slug },
+          });
+          const deptsInHospitals = await prisma.department.findMany({
+            where: { slug: m.slug },
+            select: { id: true, hospital: { select: { id: true, name: true, code: true, city: true, status: true } } },
+          });
+
+          return {
+            id: m.id,
+            name: m.name,
+            slug: m.slug,
+            code: m.code,
+            description: m.description,
+            icon: m.icon,
+            imageUrl: m.imageUrl,
+            priority: m.priority,
+            hospitalCount: hospCount,
+            doctorCount: docCount,
+            appointmentCount: 0,
+            hospitals: deptsInHospitals.map((d) => d.hospital),
+            departmentIds: deptsInHospitals.map((d) => d.id),
+          };
+        })
+      );
+    }
+
     if (distinct) {
       // Group by clinical discipline (slug)
       const allDepts = await prisma.department.findMany({
@@ -1156,19 +1201,29 @@ export class SuperAdminService {
       console.warn('Could not backup department image to StoredFile:', dbErr);
     }
 
-    // 4. Update Department record(s) in database
+    // 4. Update Department and DepartmentMaster record(s) in database
     let updatedCount = 0;
     if (applyToAllMatching && targetSlug) {
+      await prisma.departmentMaster.updateMany({
+        where: { slug: targetSlug },
+        data: { imageUrl: publicUrl },
+      });
       const updateResult = await prisma.department.updateMany({
         where: { slug: targetSlug },
         data: { imageUrl: publicUrl },
       });
       updatedCount = updateResult.count;
     } else if (departmentId) {
-      await prisma.department.update({
+      const dept = await prisma.department.update({
         where: { id: departmentId },
         data: { imageUrl: publicUrl },
       });
+      if (dept?.slug) {
+        await prisma.departmentMaster.updateMany({
+          where: { slug: dept.slug },
+          data: { imageUrl: publicUrl },
+        });
+      }
       updatedCount = 1;
     }
 
@@ -1210,16 +1265,26 @@ export class SuperAdminService {
 
     let removedCount = 0;
     if (applyToAllMatching && targetSlug) {
+      await prisma.departmentMaster.updateMany({
+        where: { slug: targetSlug },
+        data: { imageUrl: null },
+      });
       const res = await prisma.department.updateMany({
         where: { slug: targetSlug },
         data: { imageUrl: null },
       });
       removedCount = res.count;
     } else if (departmentId) {
-      await prisma.department.update({
+      const dept = await prisma.department.update({
         where: { id: departmentId },
         data: { imageUrl: null },
       });
+      if (dept?.slug) {
+        await prisma.departmentMaster.updateMany({
+          where: { slug: dept.slug },
+          data: { imageUrl: null },
+        });
+      }
       removedCount = 1;
     }
 
@@ -1234,6 +1299,205 @@ export class SuperAdminService {
     }
 
     return { success: true, removedCount, slug: targetSlug };
+  }
+
+  // --------------------------------------------------------------------------
+  // PRIORITY MANAGEMENT (Departments, Hospitals, Labs)
+  // --------------------------------------------------------------------------
+  static async getPriorities(category: 'departments' | 'hospitals' | 'labs', search?: string) {
+    if (category === 'departments') {
+      const where: any = {};
+      if (search && search.trim()) {
+        const q = search.trim();
+        where.OR = [
+          { name: { contains: q, mode: 'insensitive' } },
+          { slug: { contains: q, mode: 'insensitive' } },
+          { code: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+      const masterDepts = await prisma.departmentMaster.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          code: true,
+          icon: true,
+          imageUrl: true,
+          priority: true,
+          description: true,
+        },
+        orderBy: [{ priority: 'asc' }, { name: 'asc' }],
+      });
+
+      const deptsWithCounts = await Promise.all(
+        masterDepts.map(async (d) => {
+          const docCount = await prisma.doctor.count({
+            where: {
+              department: { slug: d.slug },
+              isActive: true,
+              status: 'ACTIVE',
+            },
+          });
+          const hospCount = await prisma.department.count({
+            where: { slug: d.slug },
+          });
+          return {
+            ...d,
+            _count: { doctors: docCount, appointments: 0 },
+            hospitalCount: hospCount,
+          };
+        })
+      );
+      return deptsWithCounts;
+    }
+
+    if (category === 'hospitals') {
+      const where: any = {};
+      if (search && search.trim()) {
+        const q = search.trim();
+        where.OR = [
+          { name: { contains: q, mode: 'insensitive' } },
+          { city: { contains: q, mode: 'insensitive' } },
+          { code: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+      const hospitals = await prisma.hospital.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          code: true,
+          city: true,
+          state: true,
+          rating: true,
+          status: true,
+          logoUrl: true,
+          imageUrl: true,
+          priority: true,
+          _count: { select: { doctors: true, appointments: true } },
+        },
+        orderBy: [{ priority: 'asc' }, { rating: 'desc' }, { name: 'asc' }],
+      });
+      return hospitals;
+    }
+
+    if (category === 'labs') {
+      const where: any = {};
+      if (search && search.trim()) {
+        const q = search.trim();
+        where.OR = [
+          { name: { contains: q, mode: 'insensitive' } },
+          { city: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+      const labs = await prisma.lab.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          city: true,
+          status: true,
+          visibility: true,
+          imageUrl: true,
+          priority: true,
+          hospital: { select: { id: true, name: true } },
+          _count: { select: { tests: true, testRequests: true } },
+        },
+        orderBy: [{ priority: 'asc' }, { name: 'asc' }],
+      });
+      return labs;
+    }
+
+    throw new Error(`Invalid priority category "${category}". Must be departments, hospitals, or labs.`);
+  }
+
+  static async updatePriorities(
+    category: 'departments' | 'hospitals' | 'labs',
+    items: Array<{ id?: string; slug?: string; priority: number }>,
+    requestingUserId?: string
+  ) {
+    if (category === 'departments') {
+      for (const item of items) {
+        const priority = Math.max(1, Number(item.priority) || 100);
+        if (item.slug) {
+          await prisma.departmentMaster.updateMany({
+            where: { slug: item.slug },
+            data: { priority },
+          });
+          await prisma.department.updateMany({
+            where: { slug: item.slug },
+            data: { priority },
+          });
+        } else if (item.id) {
+          await prisma.departmentMaster.updateMany({
+            where: { id: item.id },
+            data: { priority },
+          });
+          const master = await prisma.departmentMaster.findUnique({ where: { id: item.id } });
+          const targetSlug = master?.slug;
+          if (targetSlug) {
+            await prisma.department.updateMany({
+              where: { slug: targetSlug },
+              data: { priority },
+            });
+          }
+        }
+      }
+
+      await AuditService.log({
+        userId: requestingUserId,
+        action: 'UPDATE_DEPARTMENT_PRIORITIES',
+        entity: 'DepartmentMaster',
+        details: { updatedCount: items.length },
+      });
+
+      return { updatedCount: items.length, message: 'Department priorities updated successfully' };
+    }
+
+    if (category === 'hospitals') {
+      for (const item of items) {
+        if (!item.id) continue;
+        const priority = Math.max(1, Number(item.priority) || 100);
+        await prisma.hospital.update({
+          where: { id: item.id },
+          data: { priority },
+        });
+      }
+
+      await AuditService.log({
+        userId: requestingUserId,
+        action: 'UPDATE_HOSPITAL_PRIORITIES',
+        entity: 'Hospital',
+        details: { updatedCount: items.length },
+      });
+
+      return { updatedCount: items.length, message: 'Hospital priorities updated successfully' };
+    }
+
+    if (category === 'labs') {
+      for (const item of items) {
+        if (!item.id) continue;
+        const priority = Math.max(1, Number(item.priority) || 100);
+        await prisma.lab.update({
+          where: { id: item.id },
+          data: { priority },
+        });
+      }
+
+      await AuditService.log({
+        userId: requestingUserId,
+        action: 'UPDATE_LAB_PRIORITIES',
+        entity: 'Lab',
+        details: { updatedCount: items.length },
+      });
+
+      return { updatedCount: items.length, message: 'Lab priorities updated successfully' };
+    }
+
+    throw new Error(`Invalid priority category "${category}".`);
   }
 }
 

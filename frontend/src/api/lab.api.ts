@@ -170,8 +170,16 @@ export const labApi = {
   },
 
   // Public & Customer-Facing Lab APIs
-  getActiveLabs: (hospitalId?: string) =>
-    api.get<any[]>(`/labs/active${hospitalId ? `?hospitalId=${hospitalId}` : ''}`),
+  getActiveLabs: (params?: { hospitalId?: string; search?: string } | string) => {
+    if (typeof params === 'string') {
+      return api.get<any[]>(`/labs/active?hospitalId=${encodeURIComponent(params)}`);
+    }
+    const query = new URLSearchParams();
+    if (params?.hospitalId) query.append('hospitalId', params.hospitalId);
+    if (params?.search) query.append('search', params.search);
+    const qs = query.toString();
+    return api.get<any[]>(`/labs/active${qs ? `?${qs}` : ''}`);
+  },
 
   getPublicTests: (params?: { labId?: string; category?: string; search?: string }) => {
     const query = new URLSearchParams();

@@ -51,4 +51,8 @@ router.post('/departments/upload-image', SuperAdminController.uploadDepartmentIm
 router.delete('/departments/:id/image', SuperAdminController.removeDepartmentImage);
 router.delete('/departments/slug/:slug/image', SuperAdminController.removeDepartmentImageBySlug);
 
+// Priority Management (Departments, Hospitals, Labs)
+router.get('/priorities/:category', SuperAdminController.getPriorities);
+router.put('/priorities/:category', SuperAdminController.updatePriorities);
+
 export default router;

@@ -40,9 +40,16 @@ export const adminApi = {
     api.post<any>('/admin/doctors/bulk-import', data),
 
   getDepartments: () => api.get<any[]>('/admin/departments'),
+  getMasterDepartments: () => api.get<any[]>('/admin/departments/master'),
 
   addDepartment: (data: { name: string; code: string; description?: string; icon?: string }) =>
     api.post<any>('/admin/departments', data),
+
+  updateDepartment: (id: string, data: { name?: string; code?: string; description?: string; icon?: string }) =>
+    api.patch<any>(`/admin/departments/${id}`, data),
+
+  deleteDepartment: (id: string) =>
+    api.delete<{ message: string }>(`/admin/departments/${id}`),
 
   getHospitalProfile: () => api.get<any>('/admin/profile'),
 

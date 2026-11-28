@@ -8,6 +8,7 @@ import {
   createDoctorSchema,
   updateDoctorSchema,
   createDepartmentSchema,
+  updateDepartmentSchema,
   doctorLeaveSchema,
   doctorScheduleUpdateSchema,
   updateHospitalSchema,
@@ -198,6 +199,15 @@ export class AdminController {
     }
   }
 
+  static async getMasterDepartments(req: Request, res: Response) {
+    try {
+      const departments = await AdminService.getMasterDepartments();
+      return successResponse(res, departments, 'Master departments fetched successfully');
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to fetch master departments', 500);
+    }
+  }
+
   static async getDepartments(req: Request, res: Response) {
     try {
       const hospitalId = req.user?.hospitalId;
@@ -233,6 +243,47 @@ export class AdminController {
       return successResponse(res, dept, 'Department added successfully', 201);
     } catch (error: any) {
       return errorResponse(res, error.message || 'Failed to add department', 400, error.errors);
+    }
+  }
+
+  static async updateDepartment(req: Request, res: Response) {
+    try {
+      const hospitalId = req.user?.hospitalId;
+      if (!hospitalId) {
+        return errorResponse(res, 'Hospital not associated with this admin account', 400);
+      }
+
+      const departmentId = req.params.departmentId as string;
+      const validated = updateDepartmentSchema.parse(req.body);
+      const updated = await AdminService.updateDepartment(
+        hospitalId,
+        departmentId,
+        {
+          name: validated.name,
+          code: validated.code,
+          description: validated.description !== undefined ? validated.description || undefined : undefined,
+          icon: validated.icon,
+        },
+        req.user?.userId
+      );
+      return successResponse(res, updated, 'Department updated successfully');
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to update department', 400, error.errors);
+    }
+  }
+
+  static async deleteDepartment(req: Request, res: Response) {
+    try {
+      const hospitalId = req.user?.hospitalId;
+      if (!hospitalId) {
+        return errorResponse(res, 'Hospital not associated with this admin account', 400);
+      }
+
+      const departmentId = req.params.departmentId as string;
+      const result = await AdminService.deleteDepartment(hospitalId, departmentId, req.user?.userId);
+      return successResponse(res, result, 'Department deleted successfully');
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to delete department', 400);
     }
   }
 

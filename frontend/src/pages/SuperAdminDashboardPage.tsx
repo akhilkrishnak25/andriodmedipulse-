@@ -32,6 +32,7 @@ import {
   Receipt,
   CalendarRange,
   Image as ImageIcon,
+  Sliders,
 } from 'lucide-react';
 import { superAdminApi } from '../api/superAdmin.api';
 import { Button } from '../components/ui/Button';
@@ -41,13 +42,14 @@ import { Modal } from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 import { SuperAdminAdvertisementManagement } from '../components/superAdmin/SuperAdminAdvertisementManagement';
 import { SuperAdminDepartmentManagement } from '../components/superAdmin/SuperAdminDepartmentManagement';
+import { SuperAdminPriorityManagement } from '../components/superAdmin/SuperAdminPriorityManagement';
 import { saveOrOpenBlob } from '../utils/fileDownload';
 
 export const SuperAdminDashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState<'hospitals' | 'pending' | 'doctors' | 'appointments' | 'audit' | 'analytics' | 'labs' | 'platform-fee' | 'advertisements' | 'departments'>('hospitals');
+  const [activeTab, setActiveTab] = useState<'hospitals' | 'pending' | 'doctors' | 'appointments' | 'audit' | 'analytics' | 'labs' | 'platform-fee' | 'advertisements' | 'departments' | 'priority'>('hospitals');
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -108,6 +110,7 @@ export const SuperAdminDashboardPage: React.FC = () => {
   const [adminPassword, setAdminPassword] = useState('Password@123');
 
   // Filters for other tabs
+  const [hospitalSearch, setHospitalSearch] = useState('');
   const [doctorSearch, setDoctorSearch] = useState('');
   const [appointmentStatusFilter, setAppointmentStatusFilter] = useState('ALL');
   const [labStatusFilter, setLabStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
@@ -121,8 +124,8 @@ export const SuperAdminDashboardPage: React.FC = () => {
   });
 
   const { data: hospitals, isLoading: hospitalsLoading } = useQuery({
-    queryKey: ['super-admin-hospitals'],
-    queryFn: () => superAdminApi.getHospitals(),
+    queryKey: ['super-admin-hospitals', hospitalSearch],
+    queryFn: () => superAdminApi.getHospitals({ search: hospitalSearch || undefined }),
   });
 
   const { data: pendingHospitals, isLoading: pendingLoading } = useQuery({
@@ -205,7 +208,8 @@ export const SuperAdminDashboardPage: React.FC = () => {
       const matchCity = lab.city?.toLowerCase().includes(q);
       const matchLicense = lab.licenseNumber?.toLowerCase().includes(q);
       const matchEmail = lab.email?.toLowerCase().includes(q);
-      return Boolean(matchName || matchCity || matchLicense || matchEmail);
+      const matchHospital = lab.hospital?.name?.toLowerCase().includes(q);
+      return Boolean(matchName || matchCity || matchLicense || matchEmail || matchHospital);
     }
     return true;
   });
@@ -631,6 +635,15 @@ export const SuperAdminDashboardPage: React.FC = () => {
             <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
             Platform Slides
           </button>
+          <button
+            onClick={() => setActiveTab('priority')}
+            className={`px-3.5 py-2 rounded-lg transition-colors shrink-0 flex items-center gap-1.5 ${
+              activeTab === 'priority' ? 'bg-white text-royal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5 text-amber-600" />
+            Priority Management
+          </button>
         </div>
       </div>
 
@@ -668,52 +681,89 @@ export const SuperAdminDashboardPage: React.FC = () => {
       </div>
 
       {/* TAB 1: HOSPITALS MANAGEMENT TABLE */}
-      {activeTab === 'hospitals' && (
-        <Card className="rounded-2xl border-slate-200 shadow-sm overflow-hidden">
-          <CardHeader className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-royal-600" />
-              Accredited Hospital Network Directory ({(hospitals || []).length})
-            </CardTitle>
-            <Button
-              size="sm"
-              onClick={() => setIsAddHospitalOpen(true)}
-              className="bg-royal-600 hover:bg-royal-700 font-bold text-xs"
-            >
-              <Plus className="w-4 h-4 mr-1.5" /> Onboard New Hospital
-            </Button>
-          </CardHeader>
+      {activeTab === 'hospitals' && (() => {
+        const filteredHospitals = (hospitals || []).filter((h: any) => {
+          if (!hospitalSearch.trim()) return true;
+          const q = hospitalSearch.trim().toLowerCase();
+          return (
+            h.name?.toLowerCase().includes(q) ||
+            h.city?.toLowerCase().includes(q) ||
+            h.code?.toLowerCase().includes(q) ||
+            h.address?.toLowerCase().includes(q) ||
+            h.phone?.toLowerCase().includes(q) ||
+            h.email?.toLowerCase().includes(q) ||
+            h.hospitalAdmins?.[0]?.user?.email?.toLowerCase().includes(q) ||
+            h.hospitalAdmins?.[0]?.user?.name?.toLowerCase().includes(q)
+          );
+        });
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-5 py-3.5">Hospital Name</th>
-                  <th className="px-5 py-3.5">Code</th>
-                  <th className="px-5 py-3.5">Location</th>
-                  <th className="px-5 py-3.5">Doctors</th>
-                  <th className="px-5 py-3.5">Departments</th>
-                  <th className="px-5 py-3.5">Appointments</th>
-                  <th className="px-5 py-3.5">Admin Account</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {hospitalsLoading ? (
+        return (
+          <Card className="rounded-2xl border-slate-200 shadow-sm overflow-hidden">
+            <CardHeader className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-royal-600" />
+                Accredited Hospital Network Directory ({filteredHospitals.length})
+              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={hospitalSearch}
+                    onChange={(e) => setHospitalSearch(e.target.value)}
+                    placeholder="Search hospital, city, code..."
+                    className="w-full bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+                  />
+                  {hospitalSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setHospitalSearch('')}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setIsAddHospitalOpen(true)}
+                  className="bg-royal-600 hover:bg-royal-700 font-bold text-xs"
+                >
+                  <Plus className="w-4 h-4 mr-1.5" /> Onboard New Hospital
+                </Button>
+              </div>
+            </CardHeader>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
                   <tr>
-                    <td colSpan={9} className="text-center py-10 text-slate-400">
-                      Loading hospitals network...
-                    </td>
+                    <th className="px-5 py-3.5">Hospital Name</th>
+                    <th className="px-5 py-3.5">Code</th>
+                    <th className="px-5 py-3.5">Location</th>
+                    <th className="px-5 py-3.5">Doctors</th>
+                    <th className="px-5 py-3.5">Departments</th>
+                    <th className="px-5 py-3.5">Appointments</th>
+                    <th className="px-5 py-3.5">Admin Account</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
-                ) : (hospitals || []).length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="text-center py-10 text-slate-400">
-                      No hospitals registered yet. Click 'Onboard New Hospital' to add your first facility.
-                    </td>
-                  </tr>
-                ) : (
-                  (hospitals || []).map((h) => (
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {hospitalsLoading ? (
+                    <tr>
+                      <td colSpan={9} className="text-center py-10 text-slate-400">
+                        Loading hospitals network...
+                      </td>
+                    </tr>
+                  ) : filteredHospitals.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="text-center py-10 text-slate-400">
+                        {hospitalSearch ? `No hospitals matching "${hospitalSearch}".` : "No hospitals registered yet. Click 'Onboard New Hospital' to add your first facility."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredHospitals.map((h: any) => (
                     <tr key={h.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-5 py-4 font-bold text-slate-900">
                         <div>{h.name}</div>
@@ -808,7 +858,7 @@ export const SuperAdminDashboardPage: React.FC = () => {
             </table>
           </div>
         </Card>
-      )}
+      ); })()}
 
       {/* TAB: PENDING HOSPITAL APPROVALS */}
       {activeTab === 'pending' && (
@@ -969,6 +1019,15 @@ export const SuperAdminDashboardPage: React.FC = () => {
                 placeholder="Search doctor or specialization..."
                 className="w-full bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
               />
+              {doctorSearch && (
+                <button
+                  type="button"
+                  onClick={() => setDoctorSearch('')}
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </CardHeader>
 
@@ -2311,6 +2370,11 @@ export const SuperAdminDashboardPage: React.FC = () => {
       {/* TAB 9: DEPARTMENT & IMAGE MANAGEMENT */}
       {activeTab === 'departments' && (
         <SuperAdminDepartmentManagement />
+      )}
+
+      {/* TAB 10: PRIORITY MANAGEMENT */}
+      {activeTab === 'priority' && (
+        <SuperAdminPriorityManagement />
       )}
 
       {/* EDIT PLATFORM FEE CONFIG MODAL */}

@@ -34,6 +34,16 @@ backend/prisma/*.db-journal
 backend/prisma/*.db.bak
 backend/src/tests/*.pdf
 
+# Database Backups & Migration
+*.dump
+*.sql
+backups/
+migration/backups/
+.env.migration
+.env.migration.*
+!migration/.env.migration.example
+migration_reports/*.json
+
 # Logs
 logs/
 *.log

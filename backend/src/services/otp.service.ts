@@ -30,8 +30,8 @@ export class OtpService {
       where: {
         OR: [
           { id: appointmentNumberOrId },
-          { appointmentNumber: appointmentNumberOrId },
-          { digitalOp: { opNumber: appointmentNumberOrId } },
+          { appointmentNumber: { equals: appointmentNumberOrId, mode: 'insensitive' } },
+          { digitalOp: { opNumber: { equals: appointmentNumberOrId, mode: 'insensitive' } } },
         ],
         patient: {
           mobileNumber: { contains: cleanMobile },
@@ -97,8 +97,8 @@ export class OtpService {
       where: {
         OR: [
           { id: appointmentNumberOrId },
-          { appointmentNumber: appointmentNumberOrId },
-          { digitalOp: { opNumber: appointmentNumberOrId } },
+          { appointmentNumber: { equals: appointmentNumberOrId, mode: 'insensitive' } },
+          { digitalOp: { opNumber: { equals: appointmentNumberOrId, mode: 'insensitive' } } },
         ],
         patient: { mobileNumber: { contains: cleanMobile } },
       },

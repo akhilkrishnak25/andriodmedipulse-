@@ -26,6 +26,13 @@ import { LabTechnicianDashboardPage } from './pages/LabTechnicianDashboardPage';
 import { PharmacyDashboardPage } from './pages/PharmacyDashboardPage';
 import { StaffRegistrationPage } from './pages/StaffRegistrationPage';
 import { LabTestsPage } from './pages/LabTestsPage';
+import { DepartmentsPage } from './pages/DepartmentsPage';
+import { AboutPage } from './pages/AboutPage';
+import { ContactPage } from './pages/ContactPage';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
+import { TermsConditionsPage } from './pages/TermsConditionsPage';
+import { CancellationRefundPolicyPage } from './pages/CancellationRefundPolicyPage';
+import { PaymentPolicyPage } from './pages/PaymentPolicyPage';
 import { Button } from './components/ui/Button';
 import { ScrollToTop } from './components/common/ScrollToTop';
 import { NetworkStatusBanner } from './components/common/NetworkStatusBanner';
@@ -83,6 +90,7 @@ export const App: React.FC = () => {
         />
         <Route path="/verify-op/:token" element={<OpVerificationPage />} />
         <Route path="/check-appointment" element={<AppointmentLookupPage />} />
+        <Route path="/departments" element={<DepartmentsPage />} />
         <Route path="/lab-tests" element={<LabTestsPage />} />
         
         {/* Real-time Authentication & Onboarding Routes */}
@@ -93,6 +101,14 @@ export const App: React.FC = () => {
         <Route path="/activate" element={<ActivateAccountPage />} />
         <Route path="/register-hospital" element={<HospitalRegistrationPage />} />
         <Route path="/register-staff" element={<StaffRegistrationPage />} />
+
+        {/* Quick Links & Legal Compliance Routes */}
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms-conditions" element={<TermsConditionsPage />} />
+        <Route path="/cancellation-refund-policy" element={<CancellationRefundPolicyPage />} />
+        <Route path="/payment-policy" element={<PaymentPolicyPage />} />
 
         <Route path="*" element={<NotFoundPage />} />
       </Route>

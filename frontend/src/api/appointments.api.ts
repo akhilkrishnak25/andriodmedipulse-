@@ -5,7 +5,7 @@ import { saveOrOpenBlob } from '../utils/fileDownload';
 export interface CreateAppointmentDTO {
   hospitalId: string;
   doctorId: string;
-  departmentId: string;
+  departmentId?: string | null;
   appointmentDate: string;
   timeSlot?: string;
   patient: {

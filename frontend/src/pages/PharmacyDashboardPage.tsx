@@ -18,6 +18,7 @@ import {
   Download,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react';
 import { pharmacyApi } from '../api/pharmacy.api';
 import { useAuth } from '../context/AuthContext';
@@ -178,6 +179,12 @@ export const PharmacyDashboardPage: React.FC = () => {
     const q = searchQuery.toLowerCase().trim();
     const patient = rx.patient || rx.appointment?.patient;
     const doctor = rx.doctor || rx.appointment?.doctor;
+    const rawMeds = typeof rx.medicines === 'string' ? JSON.parse(rx.medicines || '[]') : rx.medicines || [];
+    const matchMeds = (rawMeds || []).some(
+      (m: any) =>
+        m.name?.toLowerCase().includes(q) ||
+        m.genericName?.toLowerCase().includes(q)
+    );
     return (
       patient?.fullName?.toLowerCase().includes(q) ||
       patient?.patientIdNumber?.toLowerCase().includes(q) ||
@@ -185,7 +192,8 @@ export const PharmacyDashboardPage: React.FC = () => {
       doctor?.name?.toLowerCase().includes(q) ||
       doctor?.specialization?.toLowerCase().includes(q) ||
       rx.diagnosis?.toLowerCase().includes(q) ||
-      rx.id?.toLowerCase().includes(q)
+      rx.id?.toLowerCase().includes(q) ||
+      matchMeds
     );
   });
 
@@ -242,11 +250,20 @@ export const PharmacyDashboardPage: React.FC = () => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search patient, MRN, doctor, diagnosis..."
+                placeholder="Search patient, MRN, doctor, medicine..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <Button
               variant="outline"

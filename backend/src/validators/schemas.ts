@@ -83,7 +83,7 @@ export const bulkImportDoctorRowSchema = z.object({
 export const createAppointmentSchema = z.object({
   hospitalId: z.string().min(1, 'Invalid hospital ID'),
   doctorId: z.string().min(1, 'Invalid doctor ID'),
-  departmentId: z.string().min(1, 'Invalid department ID'),
+  departmentId: z.string().optional().nullable(),
   appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be formatted as YYYY-MM-DD'),
   timeSlot: z
     .string()
@@ -205,6 +205,13 @@ export const createDepartmentSchema = z.object({
   code: z.string().min(2, 'Department code is required').toUpperCase(),
   description: z.string().optional().nullable(),
   icon: z.string().optional().default('Activity'),
+});
+
+export const updateDepartmentSchema = z.object({
+  name: z.string().min(2, 'Department name must be at least 2 characters').optional(),
+  code: z.string().min(2, 'Department code must be at least 2 characters').toUpperCase().optional(),
+  description: z.string().optional().nullable(),
+  icon: z.string().optional(),
 });
 
 export const createDoctorSchema = z.object({

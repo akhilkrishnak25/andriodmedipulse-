@@ -71,8 +71,11 @@ model Hospital {
   branding            HospitalBranding?
   platformFeeConfig   HospitalPlatformFee?
   advertisements      Advertisement[]
+  priority            Int                @default(100)
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
+
+  @@index([priority])
 }
 
 model HospitalAdmin {
@@ -116,6 +119,21 @@ model SupportStaff {
   updatedAt    DateTime    @updatedAt
 }
 
+model DepartmentMaster {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  code        String   @unique
+  description String?
+  icon        String?
+  imageUrl    String?
+  priority    Int      @default(100)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([priority])
+}
+
 model Department {
   id           String         @id @default(uuid())
   hospitalId   String
@@ -126,6 +144,7 @@ model Department {
   description  String?       
   icon         String?
   imageUrl     String?
+  priority     Int            @default(100)
   doctors      Doctor[]
   appointments Appointment[]
   supportStaff SupportStaff[]
@@ -133,6 +152,7 @@ model Department {
   updatedAt    DateTime       @updatedAt
 
   @@unique([hospitalId, slug])
+  @@index([priority])
 }
 
 model Doctor {
@@ -141,8 +161,8 @@ model Doctor {
   user                  User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
   hospitalId            String
   hospital              Hospital               @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
-  departmentId          String
-  department            Department             @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  departmentId          String?
+  department            Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   name                  String
   photoUrl              String?
   qualification         String
@@ -240,8 +260,9 @@ model Appointment {
   doctor             Doctor           @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   patientId          String
   patient            Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  departmentId       String
-  department         Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  departmentId       String?
+  department         Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  departmentName     String?
   appointmentDate    String
   timeSlot           String
   tokenNumber        Int
@@ -496,12 +517,15 @@ model Lab {
   status        String           @default("PENDING") // PENDING, APPROVED, ACTIVE, REJECTED, SUSPENDED
   visibility    String           @default("PUBLIC") // PUBLIC or PRIVATE (Hospital Admin controllable)
   showPrices    Boolean          @default(true) // Configurable by Lab Admin: Show Prices / Hide Prices to direct patients
+  priority      Int              @default(100)
   technicians   LabTechnician[]
   testRequests  LabTestRequest[]
   tests         LabTest[]
   advertisements Advertisement[]
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
+
+  @@index([priority])
 }
 
 model LabTest {

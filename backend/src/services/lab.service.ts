@@ -613,15 +613,15 @@ export class LabService {
     if (search && search.trim()) {
       const q = search.trim();
       where.OR = [
-        { name: { contains: q } },
-        { code: { contains: q } },
-        { description: { contains: q } },
+        { name: { contains: q, mode: 'insensitive' } },
+        { code: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
       ];
     }
 
     return prisma.labTest.findMany({
       where,
-      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      orderBy: [{ lab: { priority: 'asc' } }, { category: 'asc' }, { name: 'asc' }],
     });
   }
 
@@ -1294,9 +1294,9 @@ export class LabService {
 
     if (filters.search) {
       where.OR = [
-        { name: { contains: filters.search } },
-        { code: { contains: filters.search } },
-        { description: { contains: filters.search } },
+        { name: { contains: filters.search, mode: 'insensitive' } },
+        { code: { contains: filters.search, mode: 'insensitive' } },
+        { description: { contains: filters.search, mode: 'insensitive' } },
       ];
     }
 
@@ -1377,10 +1377,20 @@ export class LabService {
   /**
    * Get all accredited/approved active laboratories with test counts
    */
-  static async getActiveLabs(hospitalId?: string, isPublicOnly: boolean = false, userHospitalId?: string) {
+  static async getActiveLabs(hospitalId?: string, isPublicOnly: boolean = false, userHospitalId?: string, search?: string) {
     const where: any = {
       status: { in: ['APPROVED', 'ACTIVE'] },
     };
+
+    if (search && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { licenseNumber: { contains: q, mode: 'insensitive' } },
+        { hospital: { name: { contains: q, mode: 'insensitive' } } },
+        { hospital: { city: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
 
     if (isPublicOnly) {
       where.visibility = 'PUBLIC';
@@ -1407,7 +1417,7 @@ export class LabService {
           select: { tests: true, testRequests: true },
         },
       },
-      orderBy: { name: 'asc' },
+      orderBy: [{ priority: 'asc' }, { name: 'asc' }],
     });
 
     return labs.map((l) => ({
@@ -1474,7 +1484,7 @@ export class LabService {
           },
         },
       },
-      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      orderBy: [{ lab: { priority: 'asc' } }, { category: 'asc' }, { name: 'asc' }],
     });
 
     const isHospitalStaff = Boolean(userHospitalId);
@@ -1653,7 +1663,10 @@ export class LabService {
   static async getBookingStatus(requestNumberOrId: string) {
     const booking = await prisma.labTestRequest.findFirst({
       where: {
-        OR: [{ requestNumber: requestNumberOrId }, { id: requestNumberOrId }],
+        OR: [
+          { requestNumber: { equals: requestNumberOrId, mode: 'insensitive' } },
+          { id: requestNumberOrId },
+        ],
       },
       include: {
         patient: { select: { fullName: true, mobileNumber: true, patientIdNumber: true } },

@@ -20,7 +20,8 @@ export class SuperAdminController {
 
   static async getHospitals(req: Request, res: Response) {
     try {
-      const hospitals = await SuperAdminService.getAllHospitals();
+      const search = (req.query.search as string) || undefined;
+      const hospitals = await SuperAdminService.getAllHospitals(search);
       return successResponse(res, hospitals, 'All registered hospitals retrieved');
     } catch (error: any) {
       return errorResponse(res, error.message || 'Failed to fetch hospitals', 500);
@@ -382,6 +383,31 @@ export class SuperAdminController {
       return successResponse(res, result, `Image removed for all '${slug}' departments`);
     } catch (error: any) {
       return errorResponse(res, error.message || 'Failed to remove department image by slug', error.statusCode || 500);
+    }
+  }
+
+  static async getPriorities(req: Request, res: Response) {
+    try {
+      const category = req.params.category as 'departments' | 'hospitals' | 'labs';
+      const search = req.query.search as string;
+      const data = await SuperAdminService.getPriorities(category, search);
+      return successResponse(res, data, `${category} priorities fetched successfully`);
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to fetch priorities', 500);
+    }
+  }
+
+  static async updatePriorities(req: Request, res: Response) {
+    try {
+      const category = req.params.category as 'departments' | 'hospitals' | 'labs';
+      const { items } = req.body;
+      if (!Array.isArray(items)) {
+        return errorResponse(res, 'Items array required with priority specifications', 400);
+      }
+      const result = await SuperAdminService.updatePriorities(category, items, req.user?.id);
+      return successResponse(res, result, `${category} priorities updated successfully`);
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to update priorities', 400);
     }
   }
 }

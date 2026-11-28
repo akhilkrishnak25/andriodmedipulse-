@@ -124,11 +124,14 @@ export class AdminService {
 
     if (search) {
       where.OR = [
-        { appointmentNumber: { contains: search } },
-        { patient: { fullName: { contains: search } } },
+        { appointmentNumber: { contains: search, mode: 'insensitive' } },
+        { patient: { fullName: { contains: search, mode: 'insensitive' } } },
         { patient: { mobileNumber: { contains: search } } },
-        { doctor: { name: { contains: search } } },
-        { digitalOp: { opNumber: { contains: search } } },
+        { doctor: { name: { contains: search, mode: 'insensitive' } } },
+        { doctor: { specialization: { contains: search, mode: 'insensitive' } } },
+        { digitalOp: { opNumber: { contains: search, mode: 'insensitive' } } },
+        { department: { name: { contains: search, mode: 'insensitive' } } },
+        { departmentName: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -781,29 +784,54 @@ export class AdminService {
       include: {
         _count: { select: { doctors: true, appointments: true } },
       },
-      orderBy: { name: 'asc' },
+      orderBy: [{ priority: 'asc' }, { name: 'asc' }],
+    });
+  }
+
+  static async getMasterDepartments() {
+    return prisma.departmentMaster.findMany({
+      orderBy: [{ priority: 'asc' }, { name: 'asc' }],
     });
   }
 
   static async addDepartment(hospitalId: string, data: { name: string; code: string; description?: string; icon?: string }, requestingUserId?: string) {
     const slug = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-    const existing = await prisma.department.findUnique({
-      where: { hospitalId_slug: { hospitalId, slug } },
+    const existing = await prisma.department.findFirst({
+      where: {
+        hospitalId,
+        OR: [
+          { slug },
+          { name: { equals: data.name.trim(), mode: 'insensitive' } },
+          { code: { equals: data.code.trim(), mode: 'insensitive' } },
+        ],
+      },
     });
 
     if (existing) {
-      throw new Error(`Department with name "${data.name}" already exists in this hospital`);
+      throw new Error(`Department with name "${data.name}" or code "${data.code}" already exists in this hospital`);
     }
+
+    // Look up Global Master Department for default priority, description, icon, and image
+    const master = await prisma.departmentMaster.findFirst({
+      where: {
+        OR: [
+          { slug },
+          { name: { equals: data.name.trim(), mode: 'insensitive' } },
+        ],
+      },
+    });
 
     const dept = await prisma.department.create({
       data: {
         hospitalId,
-        name: data.name,
-        code: data.code.toUpperCase(),
+        name: data.name.trim(),
+        code: data.code.trim().toUpperCase(),
         slug,
-        description: data.description || null,
-        icon: data.icon || 'Activity',
+        description: data.description?.trim() || master?.description || null,
+        icon: data.icon || master?.icon || 'Activity',
+        imageUrl: master?.imageUrl || null,
+        priority: master?.priority ?? 100,
       },
     });
 
@@ -816,6 +844,144 @@ export class AdminService {
     });
 
     return dept;
+  }
+
+  static async updateDepartment(
+    hospitalId: string,
+    departmentId: string,
+    data: { name?: string; code?: string; description?: string; icon?: string },
+    requestingUserId?: string
+  ) {
+    const dept = await prisma.department.findFirst({
+      where: { id: departmentId, hospitalId },
+    });
+
+    if (!dept) {
+      throw new Error('Department not found in this hospital');
+    }
+
+    const updates: any = {};
+
+    if (data.name && data.name.trim() !== dept.name) {
+      const trimmedName = data.name.trim();
+      const slug = trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+      const duplicate = await prisma.department.findFirst({
+        where: {
+          hospitalId,
+          id: { not: departmentId },
+          OR: [
+            { slug },
+            { name: { equals: trimmedName, mode: 'insensitive' } },
+          ],
+        },
+      });
+
+      if (duplicate) {
+        throw new Error(`Another department with name "${trimmedName}" already exists in this hospital`);
+      }
+
+      updates.name = trimmedName;
+      updates.slug = slug;
+    }
+
+    if (data.code && data.code.trim().toUpperCase() !== dept.code) {
+      const trimmedCode = data.code.trim().toUpperCase();
+
+      const duplicate = await prisma.department.findFirst({
+        where: {
+          hospitalId,
+          id: { not: departmentId },
+          code: { equals: trimmedCode, mode: 'insensitive' },
+        },
+      });
+
+      if (duplicate) {
+        throw new Error(`Another department with code "${trimmedCode}" already exists in this hospital`);
+      }
+
+      updates.code = trimmedCode;
+    }
+
+    if (data.description !== undefined) {
+      updates.description = data.description || null;
+    }
+
+    if (data.icon !== undefined) {
+      updates.icon = data.icon || dept.icon;
+    }
+
+    const updated = await prisma.department.update({
+      where: { id: departmentId },
+      data: updates,
+      include: {
+        _count: { select: { doctors: true, appointments: true } },
+      },
+    });
+
+    await AuditService.log({
+      userId: requestingUserId,
+      action: 'UPDATE_DEPARTMENT',
+      entity: 'Department',
+      entityId: departmentId,
+      details: { hospitalId, updates },
+    });
+
+    return updated;
+  }
+
+  static async deleteDepartment(hospitalId: string, departmentId: string, requestingUserId?: string) {
+    const dept = await prisma.department.findFirst({
+      where: { id: departmentId, hospitalId },
+      include: {
+        _count: { select: { doctors: true, appointments: true } },
+      },
+    });
+
+    if (!dept) {
+      throw new Error('Department not found in this hospital');
+    }
+
+    // Validation: Do not allow deleting a department if doctors are still assigned to it
+    const assignedDoctorsCount = await prisma.doctor.count({
+      where: { departmentId, hospitalId, status: { not: 'DELETED' } },
+    });
+
+    if (assignedDoctorsCount > 0) {
+      throw new Error(
+        `Cannot delete department "${dept.name}". There are ${assignedDoctorsCount} doctor(s) still assigned to it. Please reassign all doctors to another department before deleting.`
+      );
+    }
+
+    const appointmentsCount = await prisma.appointment.count({
+      where: { departmentId, hospitalId },
+    });
+
+    if (appointmentsCount > 0) {
+      throw new Error(
+        `Cannot delete department "${dept.name}". There are ${appointmentsCount} appointment record(s) associated with this department.`
+      );
+    }
+
+    // Safely nullify support staff association
+    await prisma.supportStaff.updateMany({
+      where: { departmentId },
+      data: { departmentId: null },
+    });
+
+    await prisma.department.delete({
+      where: { id: departmentId },
+    });
+
+    await AuditService.log({
+      userId: requestingUserId,
+      action: 'DELETE_DEPARTMENT',
+      entity: 'Department',
+      entityId: departmentId,
+      details: { hospitalId, name: dept.name, code: dept.code },
+    });
+
+    return { message: `Department "${dept.name}" deleted successfully` };
   }
 
   // Doctor Schedules
@@ -1051,10 +1217,10 @@ export class AdminService {
       where.AND = [
         {
           OR: [
-            { fullName: { contains: query.search } },
+            { fullName: { contains: query.search, mode: 'insensitive' } },
             { mobileNumber: { contains: query.search } },
-            { patientIdNumber: { contains: query.search } },
-            { email: { contains: query.search } },
+            { patientIdNumber: { contains: query.search, mode: 'insensitive' } },
+            { email: { contains: query.search, mode: 'insensitive' } },
           ],
         },
       ];
@@ -2030,11 +2196,14 @@ export class AdminService {
     if (query.search) {
       const s = query.search.trim();
       where.OR = [
-        { appointmentNumber: { contains: s } },
-        { patient: { fullName: { contains: s } } },
+        { appointmentNumber: { contains: s, mode: 'insensitive' } },
+        { patient: { fullName: { contains: s, mode: 'insensitive' } } },
         { patient: { mobileNumber: { contains: s } } },
-        { doctor: { name: { contains: s } } },
-        { digitalOp: { opNumber: { contains: s } } },
+        { doctor: { name: { contains: s, mode: 'insensitive' } } },
+        { doctor: { specialization: { contains: s, mode: 'insensitive' } } },
+        { digitalOp: { opNumber: { contains: s, mode: 'insensitive' } } },
+        { department: { name: { contains: s, mode: 'insensitive' } } },
+        { departmentName: { contains: s, mode: 'insensitive' } },
       ];
     }
 
@@ -2168,10 +2337,10 @@ export class AdminService {
     if (query.search) {
       const s = query.search.trim();
       where.OR = [
-        { fullName: { contains: s } },
+        { fullName: { contains: s, mode: 'insensitive' } },
         { mobileNumber: { contains: s } },
-        { patientIdNumber: { contains: s } },
-        { email: { contains: s } },
+        { patientIdNumber: { contains: s, mode: 'insensitive' } },
+        { email: { contains: s, mode: 'insensitive' } },
       ];
     }
 

@@ -56,6 +56,7 @@ import {
   RotateCw,
   Type,
   UserCog,
+  Layers,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { adminApi } from '../api/admin.api';
@@ -92,7 +93,7 @@ export const HospitalAdminDashboardPage: React.FC = () => {
   const canManageLabs = !isSubAdmin || subPermissions.includes('LAB_MANAGEMENT');
   const canManagePharmacies = !isSubAdmin || subPermissions.includes('PHARMACY_MANAGEMENT') || subPermissions.includes('OP_MANAGEMENT');
 
-  const [activeTab, setActiveTab] = useState<'appointments' | 'doctors' | 'patients' | 'staff' | 'subadmins' | 'notifications' | 'labs' | 'pharmacies' | 'branding' | 'advertisements' | 'profile'>('appointments');
+  const [activeTab, setActiveTab] = useState<'appointments' | 'doctors' | 'departments' | 'patients' | 'staff' | 'subadmins' | 'notifications' | 'labs' | 'pharmacies' | 'branding' | 'advertisements' | 'profile'>('appointments');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -183,7 +184,7 @@ export const HospitalAdminDashboardPage: React.FC = () => {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '').toLowerCase();
-      if (['appointments', 'doctors', 'patients', 'staff', 'subadmins', 'notifications', 'labs', 'pharmacies', 'branding', 'advertisements', 'profile'].includes(hash)) {
+      if (['appointments', 'doctors', 'departments', 'patients', 'staff', 'subadmins', 'notifications', 'labs', 'pharmacies', 'branding', 'advertisements', 'profile'].includes(hash)) {
         setActiveTab(hash as any);
       }
     };
@@ -193,7 +194,7 @@ export const HospitalAdminDashboardPage: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const handleTabChange = (tab: 'appointments' | 'doctors' | 'patients' | 'staff' | 'subadmins' | 'notifications' | 'labs' | 'pharmacies' | 'branding' | 'advertisements' | 'profile') => {
+  const handleTabChange = (tab: 'appointments' | 'doctors' | 'departments' | 'patients' | 'staff' | 'subadmins' | 'notifications' | 'labs' | 'pharmacies' | 'branding' | 'advertisements' | 'profile') => {
     setActiveTab(tab);
     window.location.hash = `#${tab}`;
   };
@@ -546,10 +547,13 @@ export const HospitalAdminDashboardPage: React.FC = () => {
     password?: string;
   } | null>(null);
 
-  // New Department Form State
+  // Department Management States
   const [newDeptName, setNewDeptName] = useState('');
   const [newDeptCode, setNewDeptCode] = useState('');
   const [newDeptDesc, setNewDeptDesc] = useState('');
+  const [deptSearch, setDeptSearch] = useState('');
+  const [editingDepartment, setEditingDepartment] = useState<any | null>(null);
+  const [departmentToDelete, setDepartmentToDelete] = useState<any | null>(null);
 
   // Fetch metrics
   const { data: metrics, isLoading: metricsLoading } = useQuery({
@@ -583,6 +587,12 @@ export const HospitalAdminDashboardPage: React.FC = () => {
   const { data: departments, refetch: refetchDepartments } = useQuery({
     queryKey: ['admin-departments'],
     queryFn: () => adminApi.getDepartments(),
+  });
+
+  // Fetch Global Master Departments
+  const { data: masterDepartments = [] } = useQuery({
+    queryKey: ['admin-master-departments'],
+    queryFn: () => adminApi.getMasterDepartments(),
   });
 
   // Fetch notifications
@@ -1068,9 +1078,41 @@ export const HospitalAdminDashboardPage: React.FC = () => {
       setNewDeptCode('');
       setNewDeptDesc('');
       queryClient.invalidateQueries({ queryKey: ['admin-departments'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
+      queryClient.invalidateQueries({ queryKey: ['hospitals'] });
     },
     onError: (err: any) => {
       toast.error('Failed to create department', err.message);
+    },
+  });
+
+  // Update department mutation
+  const updateDepartmentMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: { name?: string; code?: string; description?: string } }) =>
+      adminApi.updateDepartment(id, data),
+    onSuccess: () => {
+      toast.success('Department updated successfully');
+      setEditingDepartment(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-departments'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-doctors'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
+    },
+    onError: (err: any) => {
+      toast.error('Failed to update department', err.message);
+    },
+  });
+
+  // Delete department mutation
+  const deleteDepartmentMutation = useMutation({
+    mutationFn: (id: string) => adminApi.deleteDepartment(id),
+    onSuccess: (res: any) => {
+      toast.success(res?.message || 'Department deleted successfully');
+      setDepartmentToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-departments'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
+    },
+    onError: (err: any) => {
+      toast.error('Cannot Delete Department', err.message);
     },
   });
 
@@ -1082,6 +1124,8 @@ export const HospitalAdminDashboardPage: React.FC = () => {
       toast.success('Doctor details updated');
       setEditingDoctor(null);
       queryClient.invalidateQueries({ queryKey: ['admin-doctors'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-departments'] });
+      queryClient.invalidateQueries({ queryKey: ['departments'] });
     },
     onError: (err: any) => {
       toast.error('Failed to update doctor', err.message);
@@ -1387,6 +1431,18 @@ export const HospitalAdminDashboardPage: React.FC = () => {
                     {(pendingDoctors || []).length}
                   </span>
                 )}
+              </button>
+            )}
+
+            {canManageDoctors && (
+              <button
+                onClick={() => handleTabChange('departments')}
+                className={`px-3.5 py-2 rounded-lg transition-colors shrink-0 flex items-center gap-1.5 ${
+                  activeTab === 'departments' ? 'bg-white text-royal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 text-royal-600" />
+                Departments ({(departments || []).length})
               </button>
             )}
 
@@ -1703,7 +1759,7 @@ export const HospitalAdminDashboardPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Search Input */}
               <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs w-full sm:w-60">
-                <Search className="w-4 h-4 text-slate-400" />
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -1711,6 +1767,15 @@ export const HospitalAdminDashboardPage: React.FC = () => {
                   placeholder="Search patient, mobile, OP..."
                   className="w-full bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* EXPORT COMPLETED APPOINTMENTS TO EXCEL BUTTON */}
@@ -1782,8 +1847,8 @@ export const HospitalAdminDashboardPage: React.FC = () => {
                         <div className="text-[10px] text-slate-400">{apt.patient.bloodGroup ? `Blood: ${apt.patient.bloodGroup}` : 'Blood: Not specified'}</div>
                       </td>
                       <td className="px-5 py-4">
-                        <div className="font-semibold text-slate-900">{apt.doctor.name}</div>
-                        <div className="text-[11px] text-royal-600 font-medium">{apt.department.name}</div>
+                        <div className="font-semibold text-slate-900">{apt.doctor?.name || 'Assigned Doctor'}</div>
+                        <div className="text-[11px] text-royal-600 font-medium">{apt.department?.name || apt.departmentName || 'General OPD'}</div>
                       </td>
                       <td className="px-5 py-4">
                         <div className="font-medium text-slate-900">{apt.appointmentDate}</div>
@@ -1930,7 +1995,8 @@ export const HospitalAdminDashboardPage: React.FC = () => {
             !doctorSearch.trim() ||
             d.name.toLowerCase().includes(doctorSearch.toLowerCase()) ||
             d.specialization.toLowerCase().includes(doctorSearch.toLowerCase()) ||
-            (d.department?.name && d.department.name.toLowerCase().includes(doctorSearch.toLowerCase()));
+            (d.department?.name && d.department.name.toLowerCase().includes(doctorSearch.toLowerCase())) ||
+            (d.qualification && d.qualification.toLowerCase().includes(doctorSearch.toLowerCase()));
 
           return matchesStatus && matchesSearch;
         });
@@ -2098,8 +2164,17 @@ export const HospitalAdminDashboardPage: React.FC = () => {
                   placeholder="Search doctor or specialty..."
                   value={doctorSearch}
                   onChange={(e) => setDoctorSearch(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-royal-500"
+                  className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-royal-500"
                 />
+                {doctorSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setDoctorSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2237,6 +2312,166 @@ export const HospitalAdminDashboardPage: React.FC = () => {
                 })}
               </div>
             )}
+          </Card>
+        );
+      })()}
+
+      {/* TAB: CLINICAL DEPARTMENTS MANAGEMENT */}
+      {activeTab === 'departments' && (() => {
+        const filteredDepts = (departments || []).filter((d: any) => {
+          if (!deptSearch.trim()) return true;
+          const q = deptSearch.trim().toLowerCase();
+          return (
+            d.name?.toLowerCase().includes(q) ||
+            d.code?.toLowerCase().includes(q) ||
+            d.description?.toLowerCase().includes(q) ||
+            d.slug?.toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <Card className="rounded-2xl border-slate-200 shadow-sm p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Layers className="w-5 h-5 text-royal-600" />
+                  Hospital Clinical Departments ({departments?.length || 0})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Manage clinical departments available for this hospital. When adding or editing doctors, they must be assigned to one of these accredited departments.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <div className="relative min-w-[240px]">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Search departments (case-insensitive)..."
+                    value={deptSearch}
+                    onChange={(e) => setDeptSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-royal-500 bg-white"
+                  />
+                </div>
+
+                <Button
+                  size="sm"
+                  className="bg-royal-600 hover:bg-royal-700 text-white font-bold text-xs shadow-sm"
+                  onClick={() => {
+                    setNewDeptName('');
+                    setNewDeptCode('');
+                    setNewDeptDesc('');
+                    setIsAddDeptOpen(true);
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" /> Add Department
+                </Button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="px-5 py-3">Department Name</th>
+                    <th className="px-5 py-3">Department Code</th>
+                    <th className="px-5 py-3">Description</th>
+                    <th className="px-5 py-3 text-center">Assigned Doctors</th>
+                    <th className="px-5 py-3 text-center">Appointments</th>
+                    <th className="px-5 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {filteredDepts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-16 text-slate-500">
+                        <Layers className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                        {!departments || departments.length === 0 ? (
+                          <div className="space-y-1">
+                            <div className="font-bold text-slate-800 text-sm">No Clinical Departments Assigned Yet</div>
+                            <p className="text-xs text-slate-500 max-w-md mx-auto">
+                              This hospital currently starts with 0 assigned departments. Click <strong>Add Department</strong> above to assign departments from the global medical master list or create a custom department.
+                            </p>
+                          </div>
+                        ) : (
+                          <div>No departments found matching "{deptSearch}".</div>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDepts.map((d: any) => {
+                      const doctorCount = d._count?.doctors || 0;
+                      const appointmentCount = d._count?.appointments || 0;
+
+                      return (
+                        <tr key={d.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="px-5 py-3.5">
+                            <div className="font-bold text-slate-900 text-sm">{d.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{d.slug}</div>
+                          </td>
+                          <td className="px-5 py-3.5 font-mono font-bold text-royal-700">
+                            {d.code}
+                          </td>
+                          <td className="px-5 py-3.5 text-slate-500 max-w-xs truncate">
+                            {d.description || '--'}
+                          </td>
+                          <td className="px-5 py-3.5 text-center">
+                            {doctorCount > 0 ? (
+                              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px] border border-emerald-200/50">
+                                {doctorCount} Doctor{doctorCount > 1 ? 's' : ''} Assigned
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-medium text-[11px]">
+                                0 Doctors
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5 text-center">
+                            <span className="font-semibold text-slate-700">
+                              {appointmentCount}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right space-x-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-xs font-semibold text-royal-600 border-royal-200 hover:bg-royal-50"
+                              onClick={() => setEditingDepartment(d)}
+                            >
+                              <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50"
+                              onClick={() => {
+                                if (doctorCount > 0) {
+                                  toast.error(
+                                    'Cannot Delete Department',
+                                    `There are ${doctorCount} doctor(s) currently assigned to "${d.name}". Please reassign all doctors to another department before deleting.`
+                                  );
+                                  return;
+                                }
+                                if (appointmentCount > 0) {
+                                  toast.error(
+                                    'Cannot Delete Department',
+                                    `There are ${appointmentCount} appointment record(s) associated with "${d.name}". It cannot be removed.`
+                                  );
+                                  return;
+                                }
+                                setDepartmentToDelete(d);
+                              }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </Card>
         );
       })()}
@@ -2395,30 +2630,52 @@ export const HospitalAdminDashboardPage: React.FC = () => {
       )}
 
       {/* TAB 5: SUPPORT STAFF & TRIAGE SCREENING MANAGEMENT */}
-      {activeTab === 'staff' && canManageStaff && (
-        <Card className="rounded-2xl border-slate-200 shadow-sm p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Stethoscope className="w-5 h-5 text-teal-600" />
-                Clinical Support & Triage Nursing Staff
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Verify and activate registered hospital nursing and triage staff authorized to record patient vitals
-              </p>
-            </div>
+      {activeTab === 'staff' && canManageStaff && (() => {
+        const filteredStaff = (supportStaffList || []).filter((staff: any) => {
+          if (!staffSearch.trim()) return true;
+          const q = staffSearch.trim().toLowerCase();
+          return (
+            (staff.user?.name || staff.name || '').toLowerCase().includes(q) ||
+            (staff.roleTitle || '').toLowerCase().includes(q) ||
+            (staff.department || '').toLowerCase().includes(q) ||
+            (staff.user?.email || staff.email || '').toLowerCase().includes(q) ||
+            (staff.phone || '').toLowerCase().includes(q)
+          );
+        });
 
-            <div className="relative min-w-[240px]">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search staff by name or role..."
-                value={staffSearch}
-                onChange={(e) => setStaffSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-royal-500 bg-white"
-              />
+        return (
+          <Card className="rounded-2xl border-slate-200 shadow-sm p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Stethoscope className="w-5 h-5 text-teal-600" />
+                  Clinical Support & Triage Nursing Staff
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Verify and activate registered hospital nursing and triage staff authorized to record patient vitals
+                </p>
+              </div>
+
+              <div className="relative min-w-[240px]">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search staff by name or role..."
+                  value={staffSearch}
+                  onChange={(e) => setStaffSearch(e.target.value)}
+                  className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-royal-500 bg-white"
+                />
+                {staffSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setStaffSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -2439,15 +2696,17 @@ export const HospitalAdminDashboardPage: React.FC = () => {
                       Loading support staff registry...
                     </td>
                   </tr>
-                ) : (supportStaffList || []).length === 0 ? (
+                ) : filteredStaff.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-12 text-slate-400">
                       <Stethoscope className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      No support staff accounts registered under this hospital yet.
+                      {staffSearch
+                        ? `No support staff matching "${staffSearch}".`
+                        : 'No support staff accounts registered under this hospital yet.'}
                     </td>
                   </tr>
                 ) : (
-                  (supportStaffList || []).map((staff: any) => (
+                  filteredStaff.map((staff: any) => (
                     <tr key={staff.id} className="hover:bg-slate-50/80">
                       <td className="px-5 py-3.5 font-bold text-slate-900">
                         {staff.user?.name || staff.name || 'Staff Member'}
@@ -2502,9 +2761,7 @@ export const HospitalAdminDashboardPage: React.FC = () => {
             </table>
           </div>
         </Card>
-      )}
-
-      {/* TAB 6: HOSPITAL SUB-ADMINISTRATORS & GRANULAR RBAC */}
+      ); })()}
       {activeTab === 'subadmins' && canManageSubAdmins && (
         <Card className="rounded-2xl border-slate-200 shadow-sm p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
@@ -4192,6 +4449,48 @@ export const HospitalAdminDashboardPage: React.FC = () => {
         >
           <div className="space-y-4 text-xs">
             <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-semibold text-slate-700">
+                  Department <span className="text-rose-500">*</span>
+                </label>
+                {(!departments || departments.length === 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDoctor(null);
+                      handleTabChange('departments');
+                    }}
+                    className="text-[11px] text-royal-600 hover:underline font-medium"
+                  >
+                    + Add Department First
+                  </button>
+                )}
+              </div>
+              <select
+                id="editDepartment"
+                defaultValue={editingDoctor.departmentId || editingDoctor.department?.id || ''}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-royal-500 bg-white"
+                required
+              >
+                <option value="">
+                  {(!departments || departments.length === 0)
+                    ? '⚠️ No departments added yet — please add a department first'
+                    : 'Select Clinical Department...'}
+                </option>
+                {(departments || []).map((dept: any) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name} ({dept.code})
+                  </option>
+                ))}
+              </select>
+              {(!departments || departments.length === 0) && (
+                <p className="mt-1 text-[11px] text-amber-600">
+                  Your hospital has no active departments. Please add a department under the Departments tab before assigning doctors.
+                </p>
+              )}
+            </div>
+
+            <div>
               <label className="block font-semibold text-slate-700 mb-1">Consultation Fee (₹)</label>
               <input
                 type="number"
@@ -4251,15 +4550,22 @@ export const HospitalAdminDashboardPage: React.FC = () => {
               <Button
                 size="sm"
                 onClick={() => {
+                  const deptId = (document.getElementById('editDepartment') as HTMLSelectElement)?.value;
                   const fee = (document.getElementById('editFee') as HTMLInputElement).value;
                   const days = (document.getElementById('editDays') as HTMLInputElement).value;
                   const start = (document.getElementById('editStart') as HTMLInputElement).value;
                   const end = (document.getElementById('editEnd') as HTMLInputElement).value;
                   const active = (document.getElementById('editActive') as HTMLInputElement).checked;
 
+                  if (!deptId) {
+                    toast.error('Validation Error', 'Department selection is mandatory when editing a doctor.');
+                    return;
+                  }
+
                   updateDoctorMutation.mutate({
                     id: editingDoctor.id,
                     data: {
+                      departmentId: deptId,
                       consultationFee: Number(fee),
                       workingDays: days,
                       workingHoursStart: start,
@@ -4391,22 +4697,45 @@ export const HospitalAdminDashboardPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Department <span className="text-rose-500">*</span>
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-slate-700">
+                    Department <span className="text-rose-500">*</span>
+                  </label>
+                  {(!departments || departments.length === 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddDoctorOpen(false);
+                        handleTabChange('departments');
+                      }}
+                      className="text-[11px] text-royal-600 hover:underline font-medium"
+                    >
+                      + Add Department First
+                    </button>
+                  )}
+                </div>
                 <select
                   value={newDocData.departmentId}
                   onChange={(e) => setNewDocData({ ...newDocData, departmentId: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-royal-500 bg-white"
                   required
                 >
-                  <option value="">Select Clinical Department...</option>
+                  <option value="">
+                    {(!departments || departments.length === 0)
+                      ? '⚠️ No departments added yet — please add a department first'
+                      : 'Select Clinical Department...'}
+                  </option>
                   {(departments || []).map((dept: any) => (
                     <option key={dept.id} value={dept.id}>
                       {dept.name} ({dept.code})
                     </option>
                   ))}
                 </select>
+                {(!departments || departments.length === 0) && (
+                  <p className="mt-1 text-[11px] text-amber-600">
+                    Your hospital has no active departments. Please add a department under the Departments tab before adding doctors.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -4742,6 +5071,34 @@ export const HospitalAdminDashboardPage: React.FC = () => {
             }}
             className="space-y-4 text-xs"
           >
+            {/* Master Department Quick Picker */}
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Select from Global Medical Master List
+              </label>
+              <select
+                onChange={(e) => {
+                  const m = (masterDepartments || []).find((dept: any) => dept.slug === e.target.value);
+                  if (m) {
+                    setNewDeptName(m.name);
+                    setNewDeptCode(m.code);
+                    setNewDeptDesc(m.description || '');
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 focus:bg-white text-slate-800"
+              >
+                <option value="">-- Choose a standard speciality (23 available) --</option>
+                {(masterDepartments || []).map((m: any) => (
+                  <option key={m.id} value={m.slug}>
+                    {m.name} ({m.code})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-slate-400 mt-1">
+                Selecting auto-fills standard clinical details, or you can type custom values below.
+              </p>
+            </div>
+
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Department Name <span className="text-rose-500">*</span>
@@ -4790,6 +5147,122 @@ export const HospitalAdminDashboardPage: React.FC = () => {
               </Button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {/* EDIT DEPARTMENT MODAL */}
+      {editingDepartment && (
+        <Modal
+          isOpen={Boolean(editingDepartment)}
+          onClose={() => setEditingDepartment(null)}
+          title={`Edit Department - ${editingDepartment.name}`}
+          maxWidth="sm"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const nameInput = (document.getElementById('editDeptName') as HTMLInputElement)?.value.trim();
+              const codeInput = (document.getElementById('editDeptCode') as HTMLInputElement)?.value.trim().toUpperCase();
+              const descInput = (document.getElementById('editDeptDesc') as HTMLTextAreaElement)?.value.trim();
+
+              if (!nameInput || !codeInput) {
+                toast.error('Validation Error', 'Department name and code are required.');
+                return;
+              }
+
+              updateDepartmentMutation.mutate({
+                id: editingDepartment.id,
+                data: {
+                  name: nameInput,
+                  code: codeInput,
+                  description: descInput || undefined,
+                },
+              });
+            }}
+            className="space-y-4 text-xs"
+          >
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Department Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                id="editDeptName"
+                defaultValue={editingDepartment.name}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-royal-500"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Department Code <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                id="editDeptCode"
+                defaultValue={editingDepartment.code}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-royal-500"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Description (Optional)</label>
+              <textarea
+                rows={2}
+                id="editDeptDesc"
+                defaultValue={editingDepartment.description || ''}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-royal-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setEditingDepartment(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" className="bg-royal-600 hover:bg-royal-700 text-white font-bold" disabled={updateDepartmentMutation.isPending}>
+                {updateDepartmentMutation.isPending ? 'Saving...' : 'Update Department'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* DELETE DEPARTMENT MODAL */}
+      {departmentToDelete && (
+        <Modal
+          isOpen={Boolean(departmentToDelete)}
+          onClose={() => setDepartmentToDelete(null)}
+          title={`Delete Department - ${departmentToDelete.name}`}
+          maxWidth="sm"
+        >
+          <div className="space-y-4 text-xs">
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 space-y-1">
+              <div className="font-bold flex items-center gap-1.5 text-xs text-rose-950">
+                <AlertCircle className="w-4 h-4 text-rose-600" />
+                Are you sure you want to delete this department?
+              </div>
+              <p className="text-rose-700 text-xs">
+                This will permanently delete the <strong>{departmentToDelete.name}</strong> ({departmentToDelete.code}) department from this hospital.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDepartmentToDelete(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                disabled={deleteDepartmentMutation.isPending}
+                onClick={() => deleteDepartmentMutation.mutate(departmentToDelete.id)}
+              >
+                {deleteDepartmentMutation.isPending ? 'Deleting...' : 'Confirm Delete'}
+              </Button>
+            </div>
+          </div>
         </Modal>
       )}
 

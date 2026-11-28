@@ -35,19 +35,29 @@ export class DoctorService {
 
     if (query.hospitalId) where.hospitalId = query.hospitalId;
     if (query.departmentId) where.departmentId = query.departmentId;
+    if ((query as any).department) {
+      where.department = {
+        OR: [
+          { slug: { equals: (query as any).department, mode: 'insensitive' } },
+          { name: { contains: (query as any).department, mode: 'insensitive' } },
+        ],
+      };
+    }
     if (query.city) {
-      where.hospital = { ...where.hospital, city: { contains: query.city } };
+      where.hospital = { ...where.hospital, city: { contains: query.city, mode: 'insensitive' } };
     }
     if (query.specialization) {
-      where.specialization = { contains: query.specialization };
+      where.specialization = { contains: query.specialization, mode: 'insensitive' };
     }
     if (query.search) {
       where.OR = [
-        { name: { contains: query.search } },
-        { specialization: { contains: query.search } },
-        { qualification: { contains: query.search } },
-        { department: { name: { contains: query.search } } },
-        { hospital: { name: { contains: query.search } } },
+        { name: { contains: query.search, mode: 'insensitive' } },
+        { specialization: { contains: query.search, mode: 'insensitive' } },
+        { qualification: { contains: query.search, mode: 'insensitive' } },
+        { department: { name: { contains: query.search, mode: 'insensitive' } } },
+        { department: { slug: { contains: query.search, mode: 'insensitive' } } },
+        { hospital: { name: { contains: query.search, mode: 'insensitive' } } },
+        { hospital: { city: { contains: query.search, mode: 'insensitive' } } },
       ];
     }
 

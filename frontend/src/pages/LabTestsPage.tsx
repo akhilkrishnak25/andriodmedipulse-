@@ -20,6 +20,7 @@ import {
   FileText,
   DollarSign,
   AlertCircle,
+  X,
 } from 'lucide-react';
 import { labApi } from '../api/lab.api';
 import { getMediaUrl } from '../api/client';
@@ -369,8 +370,17 @@ export const LabTestsPage: React.FC = () => {
                     placeholder="Search test name (CBC, Lipid, LFT...)"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-10 pr-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 font-medium"
+                    className="w-full pl-10 pr-8 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 font-medium"
                   />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {/* Laboratory Filter */}

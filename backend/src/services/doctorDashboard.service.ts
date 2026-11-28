@@ -1050,8 +1050,8 @@ export class DoctorDashboardService {
     if (search && search.trim()) {
       const q = search.trim();
       where.OR = [
-        { diseaseName: { contains: q } },
-        { diagnosis: { contains: q } },
+        { diseaseName: { contains: q, mode: 'insensitive' } },
+        { diagnosis: { contains: q, mode: 'insensitive' } },
       ];
     }
     const templates = await prisma.prescriptionTemplate.findMany({
@@ -1260,9 +1260,9 @@ export class DoctorDashboardService {
     if (search && search.trim()) {
       const q = search.trim();
       where.OR = [
-        { diseaseName: { contains: q } },
-        { description: { contains: q } },
-        { labTests: { contains: q } },
+        { diseaseName: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+        { labTests: { contains: q, mode: 'insensitive' } },
       ];
     }
     const templates = await prisma.labTestTemplate.findMany({

@@ -849,8 +849,17 @@ export const LabTechnicianDashboardPage: React.FC = () => {
                       placeholder="Requisition #, patient name, MRN, phone..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white font-medium focus:ring-2 focus:ring-purple-500"
+                      className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white font-medium focus:ring-2 focus:ring-purple-500"
                     />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1287,8 +1296,17 @@ export const LabTechnicianDashboardPage: React.FC = () => {
                   placeholder="Search test by name, code, or description..."
                   value={testSearch}
                   onChange={(e) => setTestSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                 />
+                {testSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setTestSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="w-full sm:w-auto">

@@ -25,7 +25,10 @@ export const hospitalsApi = {
 
   getAll: () => api.get<Hospital[]>('/hospitals'),
 
-  getById: (id: string) => api.get<Hospital>(`/hospitals/${id}`),
+  getById: (id: string, params?: { allDepartments?: boolean }) => {
+    const query = params?.allDepartments ? '?allDepartments=true' : '';
+    return api.get<Hospital>(`/hospitals/${id}${query}`);
+  },
 
   getDoctors: (hospitalId: string, params: {
     department?: string;
@@ -43,5 +46,8 @@ export const hospitalsApi = {
     return api.get<Doctor[]>(`/hospitals/${hospitalId}/doctors${queryString ? `?${queryString}` : ''}`);
   },
 
-  getDepartments: () => api.get<Department[]>('/hospitals/departments'),
+  getDepartments: (params?: { hospitalId?: string }) => {
+    const query = params?.hospitalId ? `?hospitalId=${encodeURIComponent(params.hospitalId)}` : '';
+    return api.get<Department[]>(`/hospitals/departments${query}`);
+  },
 };

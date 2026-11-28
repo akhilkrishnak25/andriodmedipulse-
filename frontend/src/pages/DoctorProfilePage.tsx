@@ -71,9 +71,11 @@ export const DoctorProfilePage: React.FC = () => {
         <div className="flex-1 space-y-4">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1.5">
-              <Badge variant="purple" className="font-semibold text-xs">
-                {doctor.department?.name}
-              </Badge>
+              {doctor.department?.name && (
+                <Badge variant="purple" className="font-semibold text-xs">
+                  {doctor.department.name}
+                </Badge>
+              )}
               <Badge variant="success" className="font-semibold text-xs">
                 <Star className="w-3.5 h-3.5 fill-current mr-1 inline" />
                 {doctor.averageRating || 4.8} ({doctor.reviewCount || 1} Reviews)

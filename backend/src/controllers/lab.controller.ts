@@ -362,11 +362,11 @@ export class LabController {
   // -------------------------------------------------------------
   static async getActiveLabs(req: Request, res: Response) {
     try {
-      const { hospitalId, publicOnly } = req.query;
+      const { hospitalId, publicOnly, search } = req.query;
       const isHospitalStaff = req.user && ['DOCTOR', 'HOSPITAL_ADMIN', 'HOSPITAL_SUB_ADMIN', 'SUPER_ADMIN'].includes(req.user.role);
       const isPublic = publicOnly === 'true' || !isHospitalStaff;
       const targetHospitalId = (hospitalId as string) || (isHospitalStaff ? req.user?.hospitalId : undefined);
-      const labs = await LabService.getActiveLabs(targetHospitalId, isPublic, req.user?.hospitalId);
+      const labs = await LabService.getActiveLabs(targetHospitalId, isPublic, req.user?.hospitalId, search as string);
       return successResponse(res, labs, 'Active laboratories retrieved');
     } catch (error: any) {
       return errorResponse(res, error.message || 'Failed to fetch laboratories', 500);

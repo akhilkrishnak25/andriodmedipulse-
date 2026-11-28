@@ -6,6 +6,7 @@ import { generateTokens, verifyRefreshToken } from '../utils/jwt';
 import { successResponse, errorResponse } from '../utils/response';
 import { NotificationService } from '../services/notification.service';
 import { sanitizeDoctorPhotoUrl } from '../services/doctor.service';
+import { ALL_HOSPITAL_DEPARTMENTS } from '../constants/departments';
 import {
   loginSchema,
   refreshTokenSchema,
@@ -595,18 +596,7 @@ export class AuthController {
           },
         });
 
-        // 5. Default Department (General Medicine)
-        await tx.department.create({
-          data: {
-            hospitalId: hospital.id,
-            name: 'General Medicine',
-            slug: 'general-medicine',
-            code: `${finalCode.split('-')[0]}-GM`,
-            description: 'Comprehensive outpatient and inpatient adult general medical care.',
-            icon: 'Stethoscope',
-          },
-        });
-
+        // 5. Hospital starts with 0 assigned departments (Hospital Admin adds departments from master list as needed)
         // 6. Audit log
         await tx.auditLog.create({
           data: {

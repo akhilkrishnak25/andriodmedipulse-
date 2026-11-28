@@ -58,9 +58,22 @@ const friendlyDeptNames: Record<string, string> = {
   cardiology: 'Heart Specialist',
   orthopedics: 'Bone & Joint',
   neurology: 'Brain & Spine',
+  neurosurgery: 'Neurosurgery',
   oncology: 'Cancer Care',
   dental: 'Dentist',
+  dentistry: 'Dentist',
   ophthalmology: 'Eye Specialist',
+  urology: 'Urology',
+  nephrology: 'Kidney Care',
+  gastroenterology: 'Gastroenterology',
+  pulmonology: 'Chest & Lungs',
+  endocrinology: 'Endocrinology',
+  psychiatry: 'Mental Health',
+  anesthesiology: 'Anesthesiology',
+  radiology: 'Radiology & Imaging',
+  rheumatology: 'Rheumatology',
+  hematology: 'Blood Disorders',
+  'dietetics-nutrition': 'Diet & Nutrition',
 };
 
 const generalCareSlugs = [
@@ -71,17 +84,26 @@ const generalCareSlugs = [
   'pediatrics',
   'ent',
   'dental',
+  'dentistry',
   'ophthalmology',
+  'dietetics-nutrition',
+  'psychiatry',
 ];
 
 const advancedCareSlugs = [
   'cardiology',
   'orthopedics',
   'neurology',
+  'neurosurgery',
   'oncology',
   'urology',
   'nephrology',
   'pulmonology',
+  'endocrinology',
+  'rheumatology',
+  'hematology',
+  'anesthesiology',
+  'radiology',
 ];
 
 export const HomePage: React.FC = () => {
@@ -101,20 +123,20 @@ export const HomePage: React.FC = () => {
   const { data: departments } = useQuery({
     queryKey: ['departments', 'popular'],
     queryFn: () => hospitalsApi.getDepartments(),
+    refetchInterval: 8000,
   });
 
   const [specialityCareCategory, setSpecialityCareCategory] = useState<'general' | 'advanced'>('general');
 
   const displayedDepartments = useMemo(() => {
     if (!departments || departments.length === 0) return [];
-    const filtered = departments.filter((dept) => {
+    return departments.filter((dept) => {
       const slug = (dept.slug || '').toLowerCase();
       if (specialityCareCategory === 'general') {
         return generalCareSlugs.includes(slug) || !advancedCareSlugs.includes(slug);
       }
       return advancedCareSlugs.includes(slug);
     });
-    return filtered.length > 0 ? filtered : departments;
   }, [departments, specialityCareCategory]);
 
   const { data: platformAds } = useQuery({
@@ -220,7 +242,7 @@ export const HomePage: React.FC = () => {
             Find doctors by speciality
           </h2>
           <Link
-            to="/hospitals"
+            to="/departments"
             className="text-xs sm:text-sm font-bold text-royal-600 hover:text-royal-700 flex items-center gap-1 shrink-0"
           >
             Explore all <ArrowRight className="w-3.5 h-3.5" />
@@ -254,8 +276,18 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* Small Blocks Grid (Matching Screenshot) */}
-        <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-3.5">
-          {displayedDepartments.map((dept) => {
+        {displayedDepartments.length === 0 ? (
+          <div className="p-8 text-center bg-slate-50/70 rounded-2xl border border-dashed border-slate-200">
+            <p className="text-sm font-semibold text-slate-600">
+              No doctors currently assigned under {specialityCareCategory === 'general' ? 'General' : 'Advanced'} Care.
+            </p>
+            <Link to="/hospitals" className="text-xs font-bold text-royal-600 hover:underline mt-1 inline-block">
+              Browse all partner hospitals →
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-3.5">
+            {displayedDepartments.map((dept) => {
             const hasCustomImage = Boolean(dept.imageUrl);
             const mediaUrl = hasCustomImage ? getMediaUrl(dept.imageUrl) : '';
             const displayName = friendlyDeptNames[dept.slug] || dept.name;
@@ -299,6 +331,7 @@ export const HomePage: React.FC = () => {
             );
           })}
         </div>
+        )}
       </section>
 
       {/* AVAILABLE HOSPITALS */}

@@ -10,7 +10,7 @@ import { AuditService } from '../utils/audit';
 export interface CreateAppointmentDTO {
   hospitalId: string;
   doctorId: string;
-  departmentId: string;
+  departmentId?: string | null;
   appointmentDate: string; // YYYY-MM-DD
   timeSlot?: string | null;
   patient: {
@@ -207,7 +207,8 @@ export class AppointmentService {
         hospitalId,
         doctorId,
         patientId: patient.id,
-        departmentId,
+        departmentId: departmentId || doctor.departmentId || null,
+        departmentName: doctor.department?.name || null,
         appointmentDate,
         timeSlot: resolvedTimeSlot,
         tokenNumber,
@@ -392,7 +393,7 @@ export class AppointmentService {
       patientEmail: result.confirmedApt.patient.email,
       patientMobile: result.confirmedApt.patient.mobileNumber,
       doctorName: result.confirmedApt.doctor.name,
-      departmentName: result.confirmedApt.department.name,
+      departmentName: result.confirmedApt.department?.name || result.confirmedApt.departmentName || 'General OPD',
       appointmentDate: result.confirmedApt.appointmentDate,
       timeSlot: result.confirmedApt.timeSlot,
       opNumber: result.digitalOp.opNumber,
@@ -411,7 +412,11 @@ export class AppointmentService {
   static async getAppointmentById(id: string) {
     return prisma.appointment.findFirst({
       where: {
-        OR: [{ id }, { appointmentNumber: id }],
+        OR: [
+          { id },
+          { appointmentNumber: { equals: id, mode: 'insensitive' } },
+          { digitalOp: { opNumber: { equals: id, mode: 'insensitive' } } },
+        ],
       },
       include: {
         hospital: true,
@@ -486,8 +491,8 @@ export class AppointmentService {
       where: {
         OR: [
           { id: appointmentIdOrOpNumber },
-          { appointmentNumber: appointmentIdOrOpNumber },
-          { digitalOp: { opNumber: appointmentIdOrOpNumber } },
+          { appointmentNumber: { equals: appointmentIdOrOpNumber, mode: 'insensitive' } },
+          { digitalOp: { opNumber: { equals: appointmentIdOrOpNumber, mode: 'insensitive' } } },
         ],
       },
       include: {
@@ -531,7 +536,7 @@ export class AppointmentService {
         name: appointment.doctor.name,
         qualification: appointment.doctor.qualification,
         specialization: appointment.doctor.specialization,
-        department: appointment.department.name,
+        department: appointment.department?.name || appointment.departmentName || appointment.doctor.department?.name || 'General OPD',
       },
       patient: {
         fullName: appointment.patient.fullName,
@@ -680,8 +685,8 @@ export class AppointmentService {
       where: {
         OR: [
           { id: idOrOpNumber },
-          { appointmentNumber: idOrOpNumber },
-          { digitalOp: { opNumber: idOrOpNumber } },
+          { appointmentNumber: { equals: idOrOpNumber, mode: 'insensitive' } },
+          { digitalOp: { opNumber: { equals: idOrOpNumber, mode: 'insensitive' } } },
         ],
       },
       include: {
@@ -714,7 +719,7 @@ export class AppointmentService {
         name: apt.doctor.name,
         qualification: apt.doctor.qualification,
         specialization: apt.doctor.specialization,
-        department: apt.doctor.department.name,
+        department: apt.doctor.department?.name || apt.departmentName || 'General OPD',
       },
       hospital: {
         name: apt.hospital.name,
@@ -873,7 +878,8 @@ export class AppointmentService {
         hospitalId,
         doctorId,
         patientId: patient.id,
-        departmentId: departmentId || doctor.departmentId,
+        departmentId: departmentId || doctor.departmentId || null,
+        departmentName: doctor.department?.name || null,
         appointmentDate,
         timeSlot: timeSlot || 'Walk-in / Immediate',
         tokenNumber,
