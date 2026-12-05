@@ -1,5 +1,8 @@
 import { api, getApiBaseUrl } from './client';
 import {
+  Coupon,
+  CouponAnalytics,
+  CouponRedemption,
   Department,
   HospitalPlatformFee,
   HospitalPlatformFeeConfigItem,
@@ -208,4 +211,58 @@ export const superAdminApi = {
     category: 'departments' | 'hospitals' | 'labs',
     items: Array<{ id?: string; slug?: string; priority: number }>
   ) => api.put<{ updatedCount: number; message: string }>(`/super-admin/priorities/${category}`, { items }),
+
+  // Coupon Management & Redemption Analytics
+  getCouponAnalytics: () => api.get<CouponAnalytics>('/super-admin/coupons/analytics'),
+  generateCouponCode: (prefix = 'MED') =>
+    api.get<{ code: string }>(`/super-admin/coupons/generate-code?prefix=${encodeURIComponent(prefix)}`),
+  searchCouponCustomers: (search?: string) =>
+    api.get<Array<{ customerName: string; mobileNumber: string; email: string; hospitalName?: string }>>(
+      `/super-admin/coupons/customers${search ? `?search=${encodeURIComponent(search)}` : ''}`
+    ),
+  getCoupons: (params?: { search?: string; status?: string; targetType?: string; applicableTo?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.search) query.append('search', params.search);
+    if (params?.status) query.append('status', params.status);
+    if (params?.targetType) query.append('targetType', params.targetType);
+    if (params?.applicableTo) query.append('applicableTo', params.applicableTo);
+    const qs = query.toString();
+    return api.get<Coupon[]>(`/super-admin/coupons${qs ? `?${qs}` : ''}`);
+  },
+  getCouponById: (id: string) => api.get<Coupon>(`/super-admin/coupons/${id}`),
+  createCoupon: (data: any) => api.post<Coupon>('/super-admin/coupons', data),
+  updateCoupon: (id: string, data: any) => api.patch<Coupon>(`/super-admin/coupons/${id}`, data),
+  toggleCouponStatus: (id: string, isActive?: boolean) =>
+    api.patch<Coupon>(`/super-admin/coupons/${id}/status`, { isActive }),
+  deleteCoupon: (id: string) => api.delete<{ deleted: boolean; code: string }>(`/super-admin/coupons/${id}`),
+  getCouponRedemptions: (params?: {
+    couponId?: string;
+    couponCode?: string;
+    bookingType?: string;
+    status?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.couponId) query.append('couponId', params.couponId);
+    if (params?.couponCode) query.append('couponCode', params.couponCode);
+    if (params?.bookingType) query.append('bookingType', params.bookingType);
+    if (params?.status) query.append('status', params.status);
+    if (params?.search) query.append('search', params.search);
+    if (params?.startDate) query.append('startDate', params.startDate);
+    if (params?.endDate) query.append('endDate', params.endDate);
+    const qs = query.toString();
+    return api.get<{
+      summary: {
+        totalRecords: number;
+        appliedCount: number;
+        totalDiscountProvided: number;
+        totalOriginalAmount: number;
+        totalPlatformFees: number;
+        totalFinalPayable: number;
+      };
+      redemptions: CouponRedemption[];
+    }>(`/super-admin/coupons/redemptions${qs ? `?${qs}` : ''}`);
+  },
 };

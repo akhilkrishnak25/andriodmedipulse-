@@ -292,7 +292,11 @@ export const AppointmentConfirmationPage: React.FC = () => {
               </div>
               <p className="text-slate-600">
                 Total Paid: <strong>₹{appointment.totalAmount.toFixed(2)}</strong> (Consultation: ₹
-                {appointment.consultationFee.toFixed(2)} + Platform Fee: ₹{appointment.platformFee.toFixed(2)}
+                {appointment.consultationFee.toFixed(2)}
+                {appointment.discountAmount && appointment.discountAmount > 0
+                  ? ` − Coupon Discount${appointment.couponCode ? ` [${appointment.couponCode}]` : ''}: ₹${appointment.discountAmount.toFixed(2)}`
+                  : ''}
+                {' '}+ Platform Fee: ₹{appointment.platformFee.toFixed(2)}
                 {appointment.platformFeeType && appointment.platformFeeType !== 'NONE'
                   ? ` [${appointment.platformFeeType}]`
                   : ''})

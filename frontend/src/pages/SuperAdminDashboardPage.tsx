@@ -33,6 +33,7 @@ import {
   CalendarRange,
   Image as ImageIcon,
   Sliders,
+  TicketPercent,
 } from 'lucide-react';
 import { superAdminApi } from '../api/superAdmin.api';
 import { Button } from '../components/ui/Button';
@@ -43,18 +44,19 @@ import { useToast } from '../components/ui/Toast';
 import { SuperAdminAdvertisementManagement } from '../components/superAdmin/SuperAdminAdvertisementManagement';
 import { SuperAdminDepartmentManagement } from '../components/superAdmin/SuperAdminDepartmentManagement';
 import { SuperAdminPriorityManagement } from '../components/superAdmin/SuperAdminPriorityManagement';
+import { SuperAdminCouponManagement } from '../components/superAdmin/SuperAdminCouponManagement';
 import { saveOrOpenBlob } from '../utils/fileDownload';
 
 export const SuperAdminDashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const toast = useToast();
 
-  const [activeTab, setActiveTab] = useState<'hospitals' | 'pending' | 'doctors' | 'appointments' | 'audit' | 'analytics' | 'labs' | 'platform-fee' | 'advertisements' | 'departments' | 'priority'>('hospitals');
+  const [activeTab, setActiveTab] = useState<'hospitals' | 'pending' | 'doctors' | 'appointments' | 'audit' | 'analytics' | 'labs' | 'platform-fee' | 'advertisements' | 'departments' | 'priority' | 'coupons'>('hospitals');
 
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '').toLowerCase();
-      if (['hospitals', 'pending', 'doctors', 'appointments', 'audit', 'analytics', 'labs', 'platform-fee', 'advertisements', 'departments'].includes(hash)) {
+      if (['hospitals', 'pending', 'doctors', 'appointments', 'audit', 'analytics', 'labs', 'platform-fee', 'advertisements', 'departments', 'priority', 'coupons'].includes(hash)) {
         setActiveTab(hash as any);
       }
     };
@@ -643,6 +645,15 @@ export const SuperAdminDashboardPage: React.FC = () => {
           >
             <Sliders className="w-3.5 h-3.5 text-amber-600" />
             Priority Management
+          </button>
+          <button
+            onClick={() => setActiveTab('coupons')}
+            className={`px-3.5 py-2 rounded-lg transition-colors shrink-0 flex items-center gap-1.5 ${
+              activeTab === 'coupons' ? 'bg-white text-royal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <TicketPercent className="w-3.5 h-3.5 text-emerald-600" />
+            Coupons & Offers
           </button>
         </div>
       </div>
@@ -2375,6 +2386,11 @@ export const SuperAdminDashboardPage: React.FC = () => {
       {/* TAB 10: PRIORITY MANAGEMENT */}
       {activeTab === 'priority' && (
         <SuperAdminPriorityManagement />
+      )}
+
+      {/* TAB 11: COUPONS & OFFERS MANAGEMENT */}
+      {activeTab === 'coupons' && (
+        <SuperAdminCouponManagement />
       )}
 
       {/* EDIT PLATFORM FEE CONFIG MODAL */}

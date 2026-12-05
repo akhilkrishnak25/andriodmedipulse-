@@ -20,6 +20,8 @@ export interface CreateAppointmentDTO {
     emergencyContact?: string | null;
   };
   notes?: string | null;
+  couponCode?: string | null;
+  couponCodes?: string[] | null;
 }
 
 export interface PendingAppointmentResponse {

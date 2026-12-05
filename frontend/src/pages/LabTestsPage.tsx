@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { labApi } from '../api/lab.api';
 import { getMediaUrl } from '../api/client';
+import { CouponSelector } from '../components/common/CouponSelector';
+import { CouponValidationResponse } from '../types';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardContent } from '../components/ui/Card';
@@ -40,6 +42,7 @@ export const LabTestsPage: React.FC = () => {
 
   // Cart / Selected Tests
   const [cartTests, setCartTests] = useState<any[]>([]);
+  const [couponCalculation, setCouponCalculation] = useState<CouponValidationResponse | null>(null);
 
   // Customer Booking Form State
   const [patientName, setPatientName] = useState('');
@@ -87,6 +90,7 @@ export const LabTestsPage: React.FC = () => {
       toast.success('Test Booked Successfully!', `Requisition #${data.data?.requestNumber || ''}`);
       setBookingConfirmation(data.data);
       setCartTests([]);
+      setCouponCalculation(null);
       setPatientName('');
       setMobileNumber('');
       setEmail('');
@@ -136,6 +140,11 @@ export const LabTestsPage: React.FC = () => {
   };
 
   const totalCartAmount = cartTests.reduce((sum, t) => sum + (t.price || 0), 0);
+  const couponDiscount = couponCalculation?.totalDiscountAmount || 0;
+  const finalPayableLabAmount = Math.round(Math.max(0, totalCartAmount - couponDiscount) * 100) / 100;
+  const isCartPriceVisible = cartTests.some(
+    (t) => t.isPriceVisible !== false && t.lab?.showPrices !== false
+  );
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,6 +185,10 @@ export const LabTestsPage: React.FC = () => {
       preferredDate,
       testIds: cartTests.map((t) => t.id),
       notes: notes.trim() || undefined,
+      couponCodes:
+        couponCalculation && couponCalculation.appliedCoupons.length > 0
+          ? couponCalculation.appliedCoupons.map((c) => c.code)
+          : undefined,
     });
   };
 
@@ -237,7 +250,20 @@ export const LabTestsPage: React.FC = () => {
               <div>
                 <span className="text-slate-500 block">Total Amount Payable at Center</span>
                 {bookingConfirmation.showPrices !== false && bookingConfirmation.totalAmount !== undefined ? (
-                  <strong className="text-emerald-700 font-black text-base">₹{bookingConfirmation.totalAmount}</strong>
+                  <div>
+                    <strong className="text-emerald-700 font-black text-base">
+                      ₹{Number(bookingConfirmation.totalAmount).toFixed(2)}
+                    </strong>
+                    {bookingConfirmation.discountAmount > 0 && (
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        Original: ₹{Number(bookingConfirmation.originalAmount).toFixed(2)} • Saved{' '}
+                        <span className="text-emerald-700 font-bold">
+                          -₹{Number(bookingConfirmation.discountAmount).toFixed(2)}
+                        </span>
+                        {bookingConfirmation.couponCode ? ` (${bookingConfirmation.couponCode})` : ''}
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <strong className="text-slate-700 font-bold text-sm bg-slate-100 px-2.5 py-0.5 rounded-lg inline-block">
                     Fee upon arrival at center
@@ -568,16 +594,51 @@ export const LabTestsPage: React.FC = () => {
                     ))}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between font-bold">
-                    <span className="text-slate-700 text-xs">Total Estimated Fee:</span>
-                    {cartTests.some((t) => t.isPriceVisible !== false && t.lab?.showPrices !== false) ? (
-                      <span className="text-xl font-black text-purple-900">₹{totalCartAmount}</span>
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    {isCartPriceVisible ? (
+                      <>
+                        <div className="flex items-center justify-between text-xs text-slate-600">
+                          <span>Original Tests Total:</span>
+                          <span className="font-bold text-slate-900">₹{totalCartAmount.toFixed(2)}</span>
+                        </div>
+                        {couponDiscount > 0 && (
+                          <div className="flex items-center justify-between text-xs text-emerald-700 font-bold">
+                            <span>
+                              Coupon Discount ({couponCalculation?.appliedCoupons.map((c) => c.code).join(', ')}):
+                            </span>
+                            <span>-₹{couponDiscount.toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between font-bold pt-1 border-t border-slate-100">
+                          <span className="text-slate-800 text-xs">Final Payable Amount:</span>
+                          <span className="text-xl font-black text-purple-900">
+                            ₹{finalPayableLabAmount.toFixed(2)}
+                          </span>
+                        </div>
+                      </>
                     ) : (
-                      <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                        Fee upon arrival at center
-                      </span>
+                      <div className="flex items-center justify-between font-bold">
+                        <span className="text-slate-700 text-xs">Estimated Fee:</span>
+                        <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
+                          Fee upon arrival at center
+                        </span>
+                      </div>
                     )}
                   </div>
+
+                  {isCartPriceVisible && (
+                    <CouponSelector
+                      bookingType="LAB_TEST"
+                      labId={cartTests[0]?.labId || selectedLabId}
+                      hospitalId={cartTests[0]?.lab?.hospital?.id}
+                      serviceAmount={totalCartAmount}
+                      customerMobile={mobileNumber}
+                      customerEmail={email}
+                      appliedCalculation={couponCalculation}
+                      onCalculationChange={setCouponCalculation}
+                      accentColor="purple"
+                    />
+                  )}
                 </div>
               )}
 
@@ -690,8 +751,8 @@ export const LabTestsPage: React.FC = () => {
                   isLoading={bookMutation.isPending}
                   className="w-full bg-purple-600 hover:bg-purple-700 text-white font-extrabold py-3 rounded-xl shadow-md text-sm"
                 >
-                  {cartTests.some((t) => t.isPriceVisible !== false && t.lab?.showPrices !== false)
-                    ? `Confirm Diagnostic Booking (₹${totalCartAmount})`
+                  {isCartPriceVisible
+                    ? `Confirm Diagnostic Booking (₹${finalPayableLabAmount.toFixed(2)})`
                     : 'Confirm Diagnostic Booking'}
                 </Button>
               </form>

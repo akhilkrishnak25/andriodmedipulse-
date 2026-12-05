@@ -4,6 +4,7 @@ import { ENV } from '../config/env';
 import { PaymentService } from './payment.service';
 import { NotificationService } from './notification.service';
 import { PlatformFeeService } from './platformFee.service';
+import { CouponService } from './coupon.service';
 import { generateDigitalOpPdf } from '../utils/pdf';
 import { AuditService } from '../utils/audit';
 
@@ -25,6 +26,8 @@ export interface CreateAppointmentDTO {
     emergencyContact?: string | null;
   };
   notes?: string | null;
+  couponCode?: string | null;
+  couponCodes?: string[] | null;
 }
 
 export class AppointmentService {
@@ -32,7 +35,17 @@ export class AppointmentService {
    * Step 1: Create pending appointment and lock the slot
    */
   static async createPendingAppointment(dto: CreateAppointmentDTO) {
-    const { hospitalId, doctorId, departmentId, appointmentDate, timeSlot, patient: patientData, notes } = dto;
+    const {
+      hospitalId,
+      doctorId,
+      departmentId,
+      appointmentDate,
+      timeSlot,
+      patient: patientData,
+      notes,
+      couponCode,
+      couponCodes,
+    } = dto;
     const resolvedTimeSlot =
       timeSlot && timeSlot.trim().length > 0 ? timeSlot.trim() : 'OPD Consultation';
 
@@ -193,41 +206,94 @@ export class AppointmentService {
     const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
     const appointmentNumber = `APT-${dateFormatted}-${randomHex}`;
 
-    // Calculate platform fee authoritatively based on hospital configuration
-    const feeBreakdown = await PlatformFeeService.calculateFee(hospitalId, doctor.consultationFee);
-    const consultationFee = feeBreakdown.serviceAmount;
-    const platformFee = feeBreakdown.platformFee;
-    const platformFeeType = feeBreakdown.platformFeeType;
-    const totalAmount = feeBreakdown.totalAmount;
+    // Validate & calculate coupons + platform fee separately (Rule 3, Rule 4, Rule 6)
+    const rawCouponCodes = [
+      ...(Array.isArray(couponCodes) ? couponCodes : []),
+      ...(couponCode ? [couponCode] : []),
+    ].filter((c) => Boolean(c && c.trim()));
+
+    const couponCalc = await CouponService.validateAndCalculateCoupons({
+      codes: rawCouponCodes,
+      bookingType: 'APPOINTMENT',
+      hospitalId,
+      serviceAmount: doctor.consultationFee,
+      customerMobile: cleanMobile,
+      customerEmail: patientData.email,
+    });
+
+    const consultationFee = couponCalc.originalServiceAmount;
+    const discountAmount = couponCalc.totalDiscountAmount;
+    const platformFee = couponCalc.platformFee;
+    const platformFeeType = couponCalc.platformFeeType;
+    const totalAmount = couponCalc.finalPayableAmount;
+    const primaryCoupon = couponCalc.appliedCoupons[0] || null;
+    const appliedCouponCodesStr =
+      couponCalc.appliedCoupons.length > 0
+        ? couponCalc.appliedCoupons.map((c) => c.code).join(', ')
+        : null;
 
     // Create appointment in PENDING_PAYMENT status
-    const appointment = await prisma.appointment.create({
-      data: {
-        appointmentNumber,
-        hospitalId,
-        doctorId,
-        patientId: patient.id,
-        departmentId: departmentId || doctor.departmentId || null,
-        departmentName: doctor.department?.name || null,
-        appointmentDate,
-        timeSlot: resolvedTimeSlot,
-        tokenNumber,
-        status: 'PENDING_PAYMENT',
-        bookingType: 'ONLINE',
-        consultationFee,
-        platformFee,
-        platformFeeType,
-        totalAmount,
-        notes,
-        assignedStaffId: doctor.assignedStaffId || null,
-      },
-      include: {
-        hospital: true,
-        doctor: true,
-        patient: true,
-        department: true,
-      },
-    });
+    const appointment = await prisma.$transaction(async (tx) => {
+      const createdApt = await tx.appointment.create({
+        data: {
+          appointmentNumber,
+          hospitalId,
+          doctorId,
+          patientId: patient.id,
+          departmentId: departmentId || doctor.departmentId || null,
+          departmentName: doctor.department?.name || null,
+          appointmentDate,
+          timeSlot: resolvedTimeSlot,
+          tokenNumber,
+          status: 'PENDING_PAYMENT',
+          bookingType: 'ONLINE',
+          consultationFee,
+          discountAmount,
+          platformFee,
+          platformFeeType,
+          totalAmount,
+          couponId: primaryCoupon?.couponId || null,
+          couponCode: appliedCouponCodesStr,
+          appliedCouponsJson:
+            couponCalc.appliedCoupons.length > 0
+              ? JSON.stringify(couponCalc.appliedCoupons)
+              : null,
+          notes,
+          assignedStaffId: doctor.assignedStaffId || null,
+        },
+        include: {
+          hospital: true,
+          doctor: true,
+          patient: true,
+          department: true,
+        },
+      });
+
+      if (couponCalc.appliedCoupons.length > 0) {
+        for (const ac of couponCalc.appliedCoupons) {
+          await tx.couponRedemption.create({
+            data: {
+              couponId: ac.couponId,
+              couponCode: ac.code,
+              bookingType: 'APPOINTMENT',
+              appointmentId: createdApt.id,
+              hospitalId,
+              patientId: patient.id,
+              customerName: cleanName,
+              customerMobile: CouponService.normalizeMobile(cleanMobile) || cleanMobile,
+              customerEmail: CouponService.normalizeEmail(patientData.email) || null,
+              originalAmount: consultationFee,
+              platformFee,
+              discountAmount: ac.discountAmount,
+              finalPayableAmount: totalAmount,
+              status: 'PENDING',
+            },
+          });
+        }
+      }
+
+      return createdApt;
+    }, { maxWait: 15000, timeout: 30000 });
 
     // Create Razorpay Order
     const razorpayOrder = await PaymentService.createOrder({
@@ -280,14 +346,22 @@ export class AppointmentService {
       };
     }
 
-    // Verify Razorpay HMAC SHA256 signature
-    const isValid = PaymentService.verifySignature({
-      orderId: razorpayOrderId,
-      paymentId: razorpayPaymentId,
-      signature: razorpaySignature,
-    });
+    // Verify Razorpay HMAC SHA256 signature (skip signature verification only if totalAmount is 0 due to 100% discount)
+    const isZeroAmount = appointment.totalAmount <= 0;
+    const isValid = isZeroAmount
+      ? true
+      : PaymentService.verifySignature({
+          orderId: razorpayOrderId,
+          paymentId: razorpayPaymentId,
+          signature: razorpaySignature,
+        });
 
     if (!isValid) {
+      await prisma.couponRedemption.updateMany({
+        where: { appointmentId, status: 'PENDING' },
+        data: { status: 'REVERSED' },
+      });
+
       // Record payment failure
       await prisma.payment.upsert({
         where: { appointmentId },
@@ -302,6 +376,8 @@ export class AppointmentService {
           razorpaySignature,
           amount: appointment.totalAmount,
           serviceAmount: appointment.consultationFee,
+          discountAmount: appointment.discountAmount || 0,
+          couponCode: appointment.couponCode || null,
           platformFee: appointment.platformFee,
           platformFeeType: appointment.platformFeeType || 'FIXED',
           currency: 'INR',
@@ -336,11 +412,13 @@ export class AppointmentService {
           razorpaySignature,
           amount: appointment.totalAmount,
           serviceAmount: appointment.consultationFee,
+          discountAmount: appointment.discountAmount || 0,
+          couponCode: appointment.couponCode || null,
           platformFee: appointment.platformFee,
           platformFeeType: appointment.platformFeeType || 'FIXED',
           currency: 'INR',
           status: 'SUCCESS',
-          paymentMethod: 'Razorpay Online Gateway',
+          paymentMethod: isZeroAmount ? 'Coupon 100% Discount' : 'Razorpay Online Gateway',
         },
         create: {
           appointmentId,
@@ -349,14 +427,40 @@ export class AppointmentService {
           razorpaySignature,
           amount: appointment.totalAmount,
           serviceAmount: appointment.consultationFee,
+          discountAmount: appointment.discountAmount || 0,
+          couponCode: appointment.couponCode || null,
           platformFee: appointment.platformFee,
           platformFeeType: appointment.platformFeeType || 'FIXED',
           currency: 'INR',
           status: 'SUCCESS',
-          paymentMethod: 'Razorpay Online Gateway',
+          paymentMethod: isZeroAmount ? 'Coupon 100% Discount' : 'Razorpay Online Gateway',
           idempotencyKey: `pay_${appointmentId}_${razorpayPaymentId}`,
         },
       });
+
+      // 2. Finalize pending coupon redemptions and increment coupon usage count atomically
+      const pendingRedemptions = await tx.couponRedemption.findMany({
+        where: { appointmentId, status: 'PENDING' },
+      });
+
+      for (const redemption of pendingRedemptions) {
+        if (redemption.couponId) {
+          const c = await tx.coupon.findUnique({ where: { id: redemption.couponId } });
+          if (c && c.totalUsageLimit !== null && c.usedCount >= c.totalUsageLimit) {
+            throw new Error(`Coupon "${redemption.couponCode}" has reached its maximum usage limit.`);
+          }
+        }
+        await tx.couponRedemption.update({
+          where: { id: redemption.id },
+          data: { status: 'APPLIED', redeemedAt: new Date() },
+        });
+        if (redemption.couponId) {
+          await tx.coupon.update({
+            where: { id: redemption.couponId },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+      }
 
       // 2. Update appointment status to CONFIRMED
       const confirmedApt = await tx.appointment.update({
@@ -548,6 +652,10 @@ export class AppointmentService {
       },
       payment: {
         amount: appointment.totalAmount,
+        originalAmount: appointment.consultationFee,
+        discountAmount: appointment.discountAmount || 0,
+        platformFee: appointment.platformFee,
+        couponCode: appointment.couponCode,
         paymentId: appointment.payment?.razorpayPaymentId,
         status: appointment.payment?.status || 'SUCCESS',
         method: appointment.payment?.paymentMethod,
@@ -636,6 +744,23 @@ export class AppointmentService {
         });
       }
 
+      // Reverse any coupon redemptions linked to this appointment
+      const linkedRedemptions = await tx.couponRedemption.findMany({
+        where: { appointmentId: apt.id, status: { in: ['PENDING', 'APPLIED'] } },
+      });
+      for (const r of linkedRedemptions) {
+        await tx.couponRedemption.update({
+          where: { id: r.id },
+          data: { status: 'REVERSED' },
+        });
+        if (r.status === 'APPLIED' && r.couponId) {
+          await tx.coupon.updateMany({
+            where: { id: r.couponId, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
+      }
+
       const updated = await tx.appointment.update({
         where: { id: apt.id },
         data: {
@@ -667,7 +792,7 @@ export class AppointmentService {
       });
 
       return updated;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     await AuditService.log({
       userId: requestingUserId,

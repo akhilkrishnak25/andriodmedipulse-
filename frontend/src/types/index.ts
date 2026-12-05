@@ -209,6 +209,8 @@ export interface Payment {
   razorpayPaymentId?: string;
   amount: number;
   serviceAmount?: number;
+  discountAmount?: number;
+  couponCode?: string | null;
   platformFee?: number;
   platformFeeType?: PlatformFeeType;
   currency: string;
@@ -378,6 +380,10 @@ export interface LabTestRequest {
   priority: 'NORMAL' | 'URGENT';
   status: string;
   preferredDate?: string;
+  originalAmount?: number;
+  discountAmount?: number;
+  couponId?: string | null;
+  couponCode?: string | null;
   totalAmount?: number;
   report?: LabReport;
   patient?: Patient;
@@ -423,6 +429,9 @@ export interface Appointment {
   status: AppointmentStatus;
   bookingType: BookingType;
   consultationFee: number;
+  discountAmount?: number;
+  couponId?: string | null;
+  couponCode?: string | null;
   platformFee: number;
   platformFeeType?: PlatformFeeType;
   totalAmount: number;
@@ -655,3 +664,147 @@ export interface AdvertisementResponse {
   advertisements: Advertisement[];
   stats: AdvertisementStats;
 }
+
+export type CouponDiscountType = 'PERCENTAGE' | 'FIXED';
+export type CouponTargetType =
+  | 'ALL_CUSTOMERS'
+  | 'SPECIFIC_CUSTOMERS'
+  | 'SELECTED_HOSPITALS'
+  | 'NEW_CUSTOMERS';
+export type CouponApplicableTo = 'BOTH' | 'APPOINTMENTS' | 'LAB_TESTS';
+
+export interface CouponCustomerTarget {
+  id?: string;
+  mobileNumber?: string | null;
+  email?: string | null;
+  customerName?: string | null;
+}
+
+export interface CouponHospitalTarget {
+  id?: string;
+  hospitalId: string;
+  hospital?: {
+    id: string;
+    name: string;
+    code: string;
+    city?: string;
+  };
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  description?: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minBookingAmount: number;
+  maxDiscountAmount?: number | null;
+  targetType: CouponTargetType;
+  applicableTo: CouponApplicableTo;
+  startDate: string;
+  expiryDate: string;
+  totalUsageLimit?: number | null;
+  perCustomerLimit?: number | null;
+  usedCount: number;
+  appliedRedemptionsCount?: number;
+  totalDiscountGiven?: number;
+  computedStatus?: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'UPCOMING' | 'EXHAUSTED';
+  allowMultiple: boolean;
+  isActive: boolean;
+  targetHospitals?: CouponHospitalTarget[];
+  targetCustomers?: CouponCustomerTarget[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CouponAnalytics {
+  totalCoupons: number;
+  activeCoupons: number;
+  inactiveCoupons: number;
+  expiredCoupons: number;
+  totalRedemptions: number;
+  totalDiscountProvided: number;
+  totalOriginalVolume: number;
+  totalNetPayableVolume: number;
+  appointmentRedemptions: number;
+  appointmentDiscountProvided: number;
+  labRedemptions: number;
+  labDiscountProvided: number;
+  topCoupons: Array<{
+    id: string;
+    code: string;
+    discountType: CouponDiscountType;
+    discountValue: number;
+    usedCount: number;
+    totalUsageLimit?: number | null;
+    isActive: boolean;
+  }>;
+}
+
+export interface CouponRedemption {
+  id: string;
+  couponId?: string | null;
+  couponCode: string;
+  bookingType: 'APPOINTMENT' | 'LAB_TEST';
+  appointmentId?: string | null;
+  labRequestId?: string | null;
+  hospitalId?: string | null;
+  labId?: string | null;
+  patientId?: string | null;
+  customerName: string;
+  customerMobile: string;
+  customerEmail?: string | null;
+  originalAmount: number;
+  platformFee: number;
+  discountAmount: number;
+  finalPayableAmount: number;
+  status: 'PENDING' | 'APPLIED' | 'REVERSED';
+  redeemedAt: string;
+  hospital?: { id: string; name: string; code: string } | null;
+  lab?: { id: string; name: string } | null;
+  appointment?: { id: string; appointmentNumber: string; appointmentDate: string; status: string } | null;
+  labRequest?: { id: string; requestNumber: string; preferredDate?: string; status: string } | null;
+}
+
+export interface AvailableCoupon {
+  id: string;
+  code: string;
+  description?: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minBookingAmount: number;
+  maxDiscountAmount?: number | null;
+  targetType: CouponTargetType;
+  applicableTo: CouponApplicableTo;
+  startDate: string;
+  expiryDate: string;
+  allowMultiple: boolean;
+  perCustomerLimit?: number | null;
+  isEligible: boolean;
+  ineligibilityReason?: string | null;
+  estimatedDiscount: number;
+}
+
+export interface AppliedCouponDetail {
+  couponId: string;
+  code: string;
+  description?: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  maxDiscountAmount?: number | null;
+  discountAmount: number;
+  allowMultiple: boolean;
+}
+
+export interface CouponValidationResponse {
+  valid: boolean;
+  bookingType: 'APPOINTMENT' | 'LAB_TEST';
+  originalServiceAmount: number;
+  totalDiscountAmount: number;
+  discountedServiceAmount: number;
+  platformFee: number;
+  platformFeeType: string;
+  finalPayableAmount: number;
+  appliedCoupons: AppliedCouponDetail[];
+}
+

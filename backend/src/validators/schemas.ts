@@ -104,6 +104,8 @@ export const createAppointmentSchema = z.object({
     emergencyContact: z.string().optional().nullable(),
   }),
   notes: z.string().max(500, 'Notes cannot exceed 500 characters').optional().nullable(),
+  couponCode: z.string().optional().nullable(),
+  couponCodes: z.array(z.string()).optional().nullable(),
 });
 
 export const verifyPaymentSchema = z.object({
@@ -665,5 +667,54 @@ export const changeAdminPasswordSchema = z
     message: 'New password and Confirm new password do not match',
     path: ['confirmPassword'],
   });
+
+// ==========================================
+// Coupon Management & Application Schemas
+// ==========================================
+export const couponCustomerInputSchema = z.object({
+  mobileNumber: z.string().optional().nullable(),
+  email: z.string().optional().nullable(),
+  customerName: z.string().optional().nullable(),
+});
+
+export const createCouponSchema = z.object({
+  code: z
+    .string()
+    .min(3, 'Coupon code must be at least 3 characters')
+    .max(32, 'Coupon code must not exceed 32 characters')
+    .regex(/^[A-Za-z0-9_-]+$/, 'Coupon code can only contain letters, numbers, hyphens, and underscores')
+    .transform((v) => v.trim().toUpperCase()),
+  description: z.string().max(300).optional().nullable(),
+  discountType: z.enum(['PERCENTAGE', 'FIXED']),
+  discountValue: z.coerce.number().positive('Discount value must be greater than 0'),
+  minBookingAmount: z.coerce.number().min(0, 'Minimum booking amount cannot be negative').optional().default(0),
+  maxDiscountAmount: z.coerce.number().positive('Maximum discount limit must be greater than 0').optional().nullable(),
+  targetType: z
+    .enum(['ALL_CUSTOMERS', 'SPECIFIC_CUSTOMERS', 'SELECTED_HOSPITALS', 'NEW_CUSTOMERS'])
+    .default('ALL_CUSTOMERS'),
+  applicableTo: z.enum(['BOTH', 'APPOINTMENTS', 'LAB_TESTS']).default('BOTH'),
+  startDate: z.string().min(1, 'Start date is required'),
+  expiryDate: z.string().min(1, 'Expiry date is required'),
+  totalUsageLimit: z.coerce.number().int().positive('Total usage limit must be a positive integer').optional().nullable(),
+  perCustomerLimit: z.coerce.number().int().positive('Per-customer usage limit must be a positive integer').optional().nullable(),
+  allowMultiple: z.boolean().optional().default(false),
+  isActive: z.boolean().optional().default(true),
+  hospitalIds: z.array(z.string()).optional().default([]),
+  customers: z.array(couponCustomerInputSchema).optional().default([]),
+});
+
+export const updateCouponSchema = createCouponSchema.partial();
+
+export const validateCouponSchema = z.object({
+  code: z.string().min(1, 'Coupon code is required'),
+  bookingType: z.enum(['APPOINTMENT', 'LAB_TEST']),
+  hospitalId: z.string().optional().nullable(),
+  labId: z.string().optional().nullable(),
+  serviceAmount: z.coerce.number().min(0),
+  customerMobile: z.string().optional().nullable(),
+  customerEmail: z.string().optional().nullable(),
+  alreadyAppliedCodes: z.array(z.string()).optional().default([]),
+});
+
 
 

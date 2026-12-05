@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { SuperAdminController } from '../controllers/superAdmin.controller';
+import { CouponController } from '../controllers/coupon.controller';
 import { authenticate, requireRole } from '../middleware/auth';
 
 const router = Router();
@@ -54,5 +55,17 @@ router.delete('/departments/slug/:slug/image', SuperAdminController.removeDepart
 // Priority Management (Departments, Hospitals, Labs)
 router.get('/priorities/:category', SuperAdminController.getPriorities);
 router.put('/priorities/:category', SuperAdminController.updatePriorities);
+
+// Coupon Management & Redemption History (Super Admin Only)
+router.get('/coupons/analytics', CouponController.getAnalytics);
+router.get('/coupons/generate-code', CouponController.generateCode);
+router.get('/coupons/customers', CouponController.searchCustomers);
+router.get('/coupons/redemptions', CouponController.getRedemptionHistory);
+router.get('/coupons', CouponController.listCoupons);
+router.get('/coupons/:id', CouponController.getCouponById);
+router.post('/coupons', CouponController.createCoupon);
+router.patch('/coupons/:id', CouponController.updateCoupon);
+router.patch('/coupons/:id/status', CouponController.toggleStatus);
+router.delete('/coupons/:id', CouponController.deleteCoupon);
 
 export default router;

@@ -22,6 +22,8 @@ import { doctorsApi } from '../api/doctors.api';
 import { appointmentsApi, CreateAppointmentDTO } from '../api/appointments.api';
 import { getMediaUrl } from '../api/client';
 import { DoctorProfileImage } from '../components/common/DoctorProfileImage';
+import { CouponSelector } from '../components/common/CouponSelector';
+import { CouponValidationResponse } from '../types';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardContent } from '../components/ui/Card';
@@ -58,6 +60,7 @@ export const BookingPage: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [couponCalculation, setCouponCalculation] = useState<CouponValidationResponse | null>(null);
 
   // Smooth scroll to top whenever booking step advances or retreats
   React.useEffect(() => {
@@ -154,10 +157,26 @@ export const BookingPage: React.FC = () => {
           emergencyContact: formData.emergencyContact,
         },
         notes: formData.notes,
+        couponCodes:
+          couponCalculation && couponCalculation.appliedCoupons.length > 0
+            ? couponCalculation.appliedCoupons.map((c) => c.code)
+            : undefined,
       };
 
       const pendingRes = await appointmentsApi.create(bookingPayload);
       const { appointment, paymentOrder } = pendingRes;
+
+      if (paymentOrder.amountRupees <= 0) {
+        await appointmentsApi.confirmPayment({
+          appointmentId: appointment.id,
+          razorpayOrderId: paymentOrder.orderId,
+          razorpayPaymentId: `pay_coupon_free_${Date.now()}`,
+          razorpaySignature: `simulated_sig_${paymentOrder.orderId}`,
+        });
+        toast.success('Appointment Confirmed!', '100% coupon discount applied — Digital OP slip generated');
+        navigate(`/appointments/${appointment.id}/confirmed`);
+        return;
+      }
 
       const options = {
         key: paymentOrder.keyId,
@@ -270,7 +289,9 @@ export const BookingPage: React.FC = () => {
     feeDescription = `Fixed ₹${feeValue.toFixed(2)}`;
   }
 
-  const totalAmount = Math.round((doctor.consultationFee + platformFee) * 100) / 100;
+  const couponDiscount = couponCalculation?.totalDiscountAmount || 0;
+  const discountedConsultationFee = Math.round(Math.max(0, doctor.consultationFee - couponDiscount) * 100) / 100;
+  const totalAmount = Math.round((discountedConsultationFee + platformFee) * 100) / 100;
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -723,6 +744,18 @@ export const BookingPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Coupon Application Section */}
+          <CouponSelector
+            bookingType="APPOINTMENT"
+            hospitalId={doctor.hospitalId}
+            serviceAmount={doctor.consultationFee}
+            customerMobile={getValues('mobileNumber')}
+            customerEmail={getValues('email')}
+            appliedCalculation={couponCalculation}
+            onCalculationChange={setCouponCalculation}
+            accentColor="royal"
+          />
+
           <div className="p-5 rounded-2xl border border-slate-200 space-y-3 bg-slate-50/50">
             <h3 className="font-bold text-slate-900 text-sm">Payment Breakdown</h3>
             <div className="space-y-2 text-xs text-slate-600">
@@ -731,12 +764,20 @@ export const BookingPage: React.FC = () => {
                 <span className="font-bold text-slate-900">{doctor.hospital?.name || 'Network Hospital'}</span>
               </div>
               <div className="flex justify-between">
-                <span>Doctor Consultation Fee:</span>
+                <span>Doctor Consultation Fee (Original Price):</span>
                 <span className="font-bold text-slate-900">₹{doctor.consultationFee.toFixed(2)}</span>
               </div>
+              {couponDiscount > 0 && (
+                <div className="flex justify-between text-emerald-700 font-bold">
+                  <span>
+                    Coupon Discount ({couponCalculation?.appliedCoupons.map((c) => c.code).join(', ')}):
+                  </span>
+                  <span>-₹{couponDiscount.toFixed(2)}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-1.5">
-                  <span>Platform Fee:</span>
+                  <span>Platform Fee (Calculated separately):</span>
                   <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded font-semibold">
                     {feeDescription}
                   </span>
@@ -757,7 +798,7 @@ export const BookingPage: React.FC = () => {
               <ArrowLeft className="w-4 h-4 mr-1.5" /> Back to Edit
             </Button>
             <Button size="lg" onClick={() => setStep(4)} className="bg-[#FF1D6B] hover:bg-[#e1145a] !text-white text-white font-extrabold gap-2 shadow-md px-6 py-3">
-              <span className="text-white font-black">Confirm & Book Appointment (₹{totalAmount})</span> <ArrowRight className="w-4 h-4 text-white" />
+              <span className="text-white font-black">Confirm & Book Appointment (₹{totalAmount.toFixed(2)})</span> <ArrowRight className="w-4 h-4 text-white" />
             </Button>
           </div>
         </Card>
@@ -800,9 +841,17 @@ export const BookingPage: React.FC = () => {
               <span className="font-bold text-slate-900">{selectedDate} • OPD Consultation</span>
             </div>
             <div className="flex justify-between text-xs text-slate-600 border-t border-slate-200/60 pt-2">
-              <span>Doctor Consultation Fee:</span>
+              <span>Doctor Consultation Fee (Original):</span>
               <span className="font-semibold text-slate-800">₹{doctor.consultationFee.toFixed(2)}</span>
             </div>
+            {couponDiscount > 0 && (
+              <div className="flex justify-between text-xs text-emerald-700 font-bold">
+                <span>
+                  Coupon Discount ({couponCalculation?.appliedCoupons.map((c) => c.code).join(', ')}):
+                </span>
+                <span>-₹{couponDiscount.toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-xs text-slate-600">
               <span>Platform Fee ({feeDescription}):</span>
               <span className="font-semibold text-slate-800">

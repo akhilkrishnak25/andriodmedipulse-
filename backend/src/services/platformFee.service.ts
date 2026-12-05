@@ -420,6 +420,8 @@ export class PlatformFeeService {
       patientName: apt.patient?.fullName || 'Patient',
       patientMobile: apt.patient?.mobileNumber || '',
       consultationFee: apt.consultationFee,
+      discountAmount: apt.discountAmount || 0,
+      couponCode: apt.couponCode || null,
       platformFee: apt.platformFee,
       platformFeeType: apt.platformFeeType || 'FIXED',
       totalAmount: apt.totalAmount,

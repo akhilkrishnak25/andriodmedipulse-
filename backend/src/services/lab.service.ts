@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import prisma from '../config/prisma';
 import { AuditService } from '../utils/audit';
 import { NotificationService } from './notification.service';
+import { CouponService } from './coupon.service';
 import { uploadToStorage } from '../utils/storage';
 
 const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
@@ -490,11 +491,33 @@ export class LabService {
       }
     }
 
-    const updated = await prisma.labTestRequest.update({
-      where: { id: requestId },
-      data: updateData,
-      include: { patient: true, doctor: true, report: true },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const u = await tx.labTestRequest.update({
+        where: { id: requestId },
+        data: updateData,
+        include: { patient: true, doctor: true, report: true },
+      });
+
+      if (normalizedStatus === 'CANCELLED') {
+        const appliedRedemptions = await tx.couponRedemption.findMany({
+          where: { labRequestId: requestId, status: { in: ['PENDING', 'APPLIED'] } },
+        });
+        for (const r of appliedRedemptions) {
+          await tx.couponRedemption.update({
+            where: { id: r.id },
+            data: { status: 'REVERSED' },
+          });
+          if (r.status === 'APPLIED' && r.couponId) {
+            await tx.coupon.updateMany({
+              where: { id: r.couponId, usedCount: { gt: 0 } },
+              data: { usedCount: { decrement: 1 } },
+            });
+          }
+        }
+      }
+
+      return u;
+    }, { maxWait: 15000, timeout: 30000 });
 
     await AuditService.log({
       userId: technicianUserId,
@@ -1513,8 +1536,23 @@ export class LabService {
     preferredDate?: string;
     testIds: string[];
     notes?: string;
+    couponCode?: string | null;
+    couponCodes?: string[] | null;
   }) {
-    const { labId, patientName, mobileNumber, email, gender, age, address, preferredDate, testIds, notes } = data;
+    const {
+      labId,
+      patientName,
+      mobileNumber,
+      email,
+      gender,
+      age,
+      address,
+      preferredDate,
+      testIds,
+      notes,
+      couponCode,
+      couponCodes,
+    } = data;
 
     if (!labId) throw new Error('Please select a diagnostic laboratory.');
     if (!patientName || !mobileNumber) throw new Error('Patient name and mobile number are required.');
@@ -1546,12 +1584,41 @@ export class LabService {
       throw new Error('None of the selected tests are currently available at this laboratory.');
     }
 
-    const totalAmount = tests.reduce((sum, t) => sum + t.price, 0);
+    const originalAmount = Math.round(tests.reduce((sum, t) => sum + t.price, 0) * 100) / 100;
+    const isPriceVisible = lab.showPrices ?? true;
 
-    // Upsert / locate patient record using mobileNumber + fullName as identity key
+    const rawCouponCodes = [
+      ...(Array.isArray(couponCodes) ? couponCodes : []),
+      ...(couponCode ? [couponCode] : []),
+    ].filter((c) => Boolean(c && c.trim()));
+
+    if (rawCouponCodes.length > 0 && !isPriceVisible) {
+      throw new Error('Coupons cannot be applied to diagnostic centers where prices are provided upon arrival.');
+    }
+
+    // Clean patient inputs before validating coupons
     const cleanMobile = mobileNumber.trim();
     const cleanName = patientName.trim();
 
+    const couponCalc = await CouponService.validateAndCalculateCoupons({
+      codes: rawCouponCodes,
+      bookingType: 'LAB_TEST',
+      labId,
+      hospitalId: lab.hospitalId || undefined,
+      serviceAmount: originalAmount,
+      customerMobile: cleanMobile,
+      customerEmail: email?.trim() || undefined,
+    });
+
+    const discountAmount = couponCalc.totalDiscountAmount;
+    const totalAmount = couponCalc.finalPayableAmount;
+    const primaryCoupon = couponCalc.appliedCoupons[0] || null;
+    const appliedCouponCodesStr =
+      couponCalc.appliedCoupons.length > 0
+        ? couponCalc.appliedCoupons.map((c) => c.code).join(', ')
+        : null;
+
+    // Upsert / locate patient record using mobileNumber + fullName as identity key
     const candidatePatients = await prisma.patient.findMany({
       where: {
         mobileNumber: cleanMobile,
@@ -1603,26 +1670,70 @@ export class LabService {
       tatHours: t.tatHours,
     }));
 
-    const booking = await prisma.labTestRequest.create({
-      data: {
-        requestNumber,
-        labId,
-        hospitalId: lab.hospitalId || undefined,
-        patientId: patient.id,
-        bookingSource: 'DIRECT_PATIENT',
-        paymentStatus: 'PENDING',
-        tests: JSON.stringify(formattedTests),
-        clinicalNotes: notes?.trim() || 'Direct Customer Online Booking',
-        priority: 'NORMAL',
-        status: 'REQUESTED',
-        preferredDate: preferredDate || null,
-        totalAmount,
-      },
-      include: {
-        patient: true,
-        lab: { select: { id: true, name: true, type: true, showPrices: true } },
-      },
-    });
+    const booking = await prisma.$transaction(async (tx) => {
+      const createdBooking = await tx.labTestRequest.create({
+        data: {
+          requestNumber,
+          labId,
+          hospitalId: lab.hospitalId || undefined,
+          patientId: patient.id,
+          bookingSource: 'DIRECT_PATIENT',
+          paymentStatus: 'PENDING',
+          tests: JSON.stringify(formattedTests),
+          clinicalNotes: notes?.trim() || 'Direct Customer Online Booking',
+          priority: 'NORMAL',
+          status: 'REQUESTED',
+          preferredDate: preferredDate || null,
+          originalAmount,
+          discountAmount,
+          totalAmount,
+          couponId: primaryCoupon?.couponId || null,
+          couponCode: appliedCouponCodesStr,
+          appliedCouponsJson:
+            couponCalc.appliedCoupons.length > 0
+              ? JSON.stringify(couponCalc.appliedCoupons)
+              : null,
+        },
+        include: {
+          patient: true,
+          lab: { select: { id: true, name: true, type: true, showPrices: true } },
+        },
+      });
+
+      if (couponCalc.appliedCoupons.length > 0) {
+        for (const ac of couponCalc.appliedCoupons) {
+          const c = await tx.coupon.findUnique({ where: { id: ac.couponId } });
+          if (c && c.totalUsageLimit !== null && c.usedCount >= c.totalUsageLimit) {
+            throw new Error(`Coupon "${ac.code}" has reached its maximum usage limit.`);
+          }
+          await tx.couponRedemption.create({
+            data: {
+              couponId: ac.couponId,
+              couponCode: ac.code,
+              bookingType: 'LAB_TEST',
+              labRequestId: createdBooking.id,
+              labId,
+              hospitalId: lab.hospitalId || null,
+              patientId: patient.id,
+              customerName: cleanName,
+              customerMobile: CouponService.normalizeMobile(cleanMobile) || cleanMobile,
+              customerEmail: CouponService.normalizeEmail(email) || null,
+              originalAmount,
+              platformFee: 0,
+              discountAmount: ac.discountAmount,
+              finalPayableAmount: totalAmount,
+              status: 'APPLIED',
+            },
+          });
+          await tx.coupon.update({
+            where: { id: ac.couponId },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+      }
+
+      return createdBooking;
+    }, { maxWait: 15000, timeout: 30000 });
 
     await AuditService.log({
       action: 'CUSTOMER_LAB_BOOKING',
@@ -1632,11 +1743,12 @@ export class LabService {
         requestNumber,
         patientName,
         testsCount: tests.length,
+        originalAmount,
+        discountAmount,
+        couponCode: appliedCouponCodesStr,
         totalAmount,
       },
     });
-
-    const isPriceVisible = lab.showPrices ?? true;
 
     return {
       success: true,
@@ -1650,6 +1762,10 @@ export class LabService {
         price: isPriceVisible ? t.price : 0,
         displayPrice: isPriceVisible ? `₹${t.price}` : 'Price on Request',
       })),
+      originalAmount: isPriceVisible ? originalAmount : undefined,
+      discountAmount: isPriceVisible ? discountAmount : 0,
+      couponCode: appliedCouponCodesStr,
+      appliedCoupons: couponCalc.appliedCoupons,
       totalAmount: isPriceVisible ? totalAmount : undefined,
       showPrices: isPriceVisible,
       preferredDate,

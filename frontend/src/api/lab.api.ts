@@ -201,6 +201,8 @@ export const labApi = {
     preferredDate?: string;
     testIds: string[];
     notes?: string;
+    couponCode?: string | null;
+    couponCodes?: string[] | null;
   }) => api.post<any>('/labs/book', data),
 
   getBookingStatus: (idOrNumber: string) =>

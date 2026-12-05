@@ -45,6 +45,10 @@ export interface DigitalOpPdfData {
   };
   payment: {
     amount: number;
+    originalAmount?: number;
+    discountAmount?: number;
+    platformFee?: number;
+    couponCode?: string | null;
     paymentId?: string | null;
     status: string;
     method?: string | null;
@@ -178,7 +182,15 @@ export const generateDigitalOpPdf = async (data: DigitalOpPdfData): Promise<Buff
 
       pY = payTop + 35;
       printRow('Total Paid:', `INR ${data.payment.amount.toFixed(2)}`, 52);
-      printRow('Payment Status:', `${data.payment.status.toUpperCase()}`, 52);
+      if (data.payment.discountAmount && data.payment.discountAmount > 0) {
+        printRow(
+          'Coupon Savings:',
+          `-INR ${data.payment.discountAmount.toFixed(2)}${data.payment.couponCode ? ` (${data.payment.couponCode})` : ''}`,
+          52
+        );
+      } else {
+        printRow('Payment Status:', `${data.payment.status.toUpperCase()}`, 52);
+      }
       printRow('Payment ID:', data.payment.paymentId || 'ONLINE_TXN_VERIFIED', 52);
       printRow('Method / Channel:', data.payment.method || 'Razorpay Gateway', 52);
 

@@ -28,6 +28,7 @@ model User {
   pharmacyStaff    PharmacyStaff?
   auditLogs        AuditLog[]
   advertisements   Advertisement[]
+  createdCoupons   Coupon[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 }
@@ -71,6 +72,8 @@ model Hospital {
   branding            HospitalBranding?
   platformFeeConfig   HospitalPlatformFee?
   advertisements      Advertisement[]
+  couponHospitals     CouponHospital[]
+  couponRedemptions   CouponRedemption[]
   priority            Int                @default(100)
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
@@ -241,9 +244,10 @@ model Patient {
   medicalRecords   MedicalRecord[]
   vitals           PatientVital[]
   prescriptions    Prescription[]
-  labRequests      LabTestRequest[]
+  labRequests        LabTestRequest[]
   consultationDrafts ConsultationDraft[]
-  createdAt        DateTime         @default(now())
+  couponRedemptions  CouponRedemption[]
+  createdAt          DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
   @@index([hospitalId, mobileNumber])
@@ -269,9 +273,14 @@ model Appointment {
   status             String           @default("PENDING_PAYMENT")
   bookingType        String           @default("ONLINE") // ONLINE or OFFLINE
   consultationFee    Float
+  discountAmount     Float            @default(0)
   platformFee        Float            @default(20)
   platformFeeType    String?          @default("FIXED")
   totalAmount        Float
+  couponId           String?
+  coupon             Coupon?          @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponCode         String?
+  appliedCouponsJson String?
   cancellationReason String?
   notes              String?         
   payment            Payment?
@@ -282,6 +291,7 @@ model Appointment {
   appointmentSlot    AppointmentSlot?
   vitals             PatientVital[]
   labRequests        LabTestRequest[]
+  couponRedemptions  CouponRedemption[]
   assignedStaffId    String?
   assignedStaff      SupportStaff?    @relation("AppointmentAssignedSupportStaff", fields: [assignedStaffId], references: [id], onDelete: SetNull)
   createdAt          DateTime         @default(now())
@@ -321,6 +331,8 @@ model Payment {
   razorpaySignature  String?
   amount             Float
   serviceAmount      Float?
+  discountAmount     Float        @default(0)
+  couponCode         String?
   platformFee        Float?
   platformFeeType    String?
   currency           String       @default("INR")
@@ -520,9 +532,10 @@ model Lab {
   priority      Int              @default(100)
   technicians   LabTechnician[]
   testRequests  LabTestRequest[]
-  tests         LabTest[]
-  advertisements Advertisement[]
-  createdAt     DateTime         @default(now())
+  tests             LabTest[]
+  advertisements    Advertisement[]
+  couponRedemptions CouponRedemption[]
+  createdAt         DateTime           @default(now())
   updatedAt     DateTime         @updatedAt
 
   @@index([priority])
@@ -581,10 +594,17 @@ model LabTestRequest {
   clinicalNotes String?     
   priority      String       @default("NORMAL") // NORMAL, URGENT
   status        String       @default("REQUESTED") // REQUESTED, ACCEPTED, SAMPLE_COLLECTED, PROCESSING, COMPLETED, CANCELLED
-  report        LabReport?
-  preferredDate String?
-  totalAmount   Float?       @default(0)
-  createdAt     DateTime     @default(now())
+  report             LabReport?
+  preferredDate      String?
+  originalAmount     Float?
+  discountAmount     Float?             @default(0)
+  totalAmount        Float?             @default(0)
+  couponId           String?
+  coupon             Coupon?            @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponCode         String?
+  appliedCouponsJson String?
+  couponRedemptions  CouponRedemption[]
+  createdAt          DateTime           @default(now())
   updatedAt     DateTime     @updatedAt
 
   @@index([hospitalId, status])
@@ -799,4 +819,98 @@ model Advertisement {
   @@index([ownerType, isActive, displayOrder])
   @@index([hospitalId, isActive, displayOrder])
   @@index([labId, isActive, displayOrder])
+}
+
+model Coupon {
+  id                String             @id @default(uuid())
+  code              String             @unique
+  description       String?
+  discountType      String             // PERCENTAGE or FIXED
+  discountValue     Float
+  minBookingAmount  Float              @default(0)
+  maxDiscountAmount Float?
+  targetType        String             @default("ALL_CUSTOMERS") // ALL_CUSTOMERS, SPECIFIC_CUSTOMERS, SELECTED_HOSPITALS, NEW_CUSTOMERS
+  applicableTo      String             @default("BOTH") // BOTH, APPOINTMENTS, LAB_TESTS
+  startDate         DateTime
+  expiryDate        DateTime
+  totalUsageLimit   Int?
+  perCustomerLimit  Int?               @default(1)
+  usedCount         Int                @default(0)
+  allowMultiple     Boolean            @default(false)
+  isActive          Boolean            @default(true)
+  createdById       String?
+  createdBy         User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  targetHospitals   CouponHospital[]
+  targetCustomers   CouponCustomer[]
+  redemptions       CouponRedemption[]
+  appointments      Appointment[]
+  labRequests       LabTestRequest[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([code])
+  @@index([isActive, startDate, expiryDate])
+  @@index([targetType, applicableTo])
+}
+
+model CouponHospital {
+  id         String   @id @default(uuid())
+  couponId   String
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  hospitalId String
+  hospital   Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([couponId, hospitalId])
+  @@index([hospitalId])
+}
+
+model CouponCustomer {
+  id           String   @id @default(uuid())
+  couponId     String
+  coupon       Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  mobileNumber String?
+  email        String?
+  customerName String?
+  createdAt    DateTime @default(now())
+
+  @@index([couponId])
+  @@index([mobileNumber])
+  @@index([email])
+}
+
+model CouponRedemption {
+  id                 String          @id @default(uuid())
+  couponId           String?
+  coupon             Coupon?         @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponCode         String
+  bookingType        String          // APPOINTMENT or LAB_TEST
+  appointmentId      String?
+  appointment        Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  labRequestId       String?
+  labRequest         LabTestRequest? @relation(fields: [labRequestId], references: [id], onDelete: SetNull)
+  hospitalId         String?
+  hospital           Hospital?       @relation(fields: [hospitalId], references: [id], onDelete: SetNull)
+  labId              String?
+  lab                Lab?            @relation(fields: [labId], references: [id], onDelete: SetNull)
+  patientId          String?
+  patient            Patient?        @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  customerName       String
+  customerMobile     String
+  customerEmail      String?
+  originalAmount     Float
+  platformFee        Float           @default(0)
+  discountAmount     Float
+  finalPayableAmount Float
+  status             String          @default("APPLIED") // PENDING, APPLIED, REVERSED
+  redeemedAt         DateTime        @default(now())
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([couponId, status])
+  @@index([customerMobile])
+  @@index([customerEmail])
+  @@index([appointmentId])
+  @@index([labRequestId])
+  @@index([bookingType, redeemedAt])
 }
